@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#12372a" />
+    <meta name="description" content="تاج ماستر لترتيب أرقام العربيات" />
+    <title>تاج ماستر</title>
+    <link rel="icon" href="icon.svg?v=5" type="image/svg+xml" />
+    <link rel="manifest" href="manifest.webmanifest?v=5" />
+    <link rel="stylesheet" href="styles.css?v=5" />
+  </head>
+  <body>
+    <main class="app-shell">
+      <header class="hero">
+        <div>
+          <p class="eyebrow" id="appSubtitle">نظام ترتيب العربيات والكرينات</p>
+          <h1>تاج ماستر</h1>
+        </div>
+        <div class="range-badge" id="rangeBadge">330–406</div>
+      </header>
+
+      <nav class="category-tabs" aria-label="أنواع المعدات">
+        <button id="carsTab" class="category-tab active" type="button" data-category="cars">العربيات</button>
+        <button id="cranesTab" class="category-tab" type="button" data-category="cranes">الكرينات</button>
+      </nav>
+
+      <section class="summary" aria-label="ملخص القائمة">
+        <div>
+          <span>الإجمالي</span>
+          <strong id="totalCount">77</strong>
+        </div>
+        <div>
+          <span>المطابق</span>
+          <strong id="visibleCount">77</strong>
+        </div>
+      </section>
+
+      <section class="controls">
+        <label class="search-box">
+          <span aria-hidden="true">⌕</span>
+          <input id="searchInput" type="search" inputmode="numeric" placeholder="ابحث برقم العربية" autocomplete="off" />
+        </label>
+        <button id="clearButton" class="secondary-button" type="button">مسح</button>
+      </section>
+
+      <section class="list-heading">
+        <h2>قائمة الأرقام</h2>
+        <span id="sortLabel">تصاعدي</span>
+      </section>
+      <div id="carList" class="car-list" aria-live="polite"></div>
+
+      <section id="detailPanel" class="detail-panel" aria-labelledby="selectedCarTitle" hidden>
+        <div class="detail-heading">
+          <button id="backButton" class="secondary-button back-button" type="button">رجوع للقائمة</button>
+          <div>
+            <p class="eyebrow detail-eyebrow" id="detailEyebrow">ملاحظات العربية</p>
+            <h2 id="selectedCarTitle"></h2>
+          </div>
+        </div>
+
+        <section id="assignmentSection" class="assignment-section" hidden>
+          <label for="tajMasterNumberSelect">أرقام تاج ماستر المرتبطه بالكرين</label>
+          <div class="assignment-controls">
+            <select id="tajMasterNumberSelect">
+              <option value="">اختر رقم تاج ماستر</option>
+            </select>
+            <button id="assignNumberButton" class="primary-button" type="button">إضافة الرقم</button>
+          </div>
+          <div id="assignedNumbers" class="assigned-numbers"></div>
+        </section>
+
+        <div id="notesList" class="notes-list" aria-live="polite"></div>
+
+        <form id="noteForm" class="note-form">
+          <label for="noteInput">اكتب ملاحظة</label>
+          <textarea id="noteInput" rows="3" placeholder="اكتب تفاصيل العربية هنا..."></textarea>
+          <div class="note-actions">
+            <button id="saveNoteButton" class="primary-button" type="submit">حفظ الملاحظة</button>
+            <button id="dictateButton" class="secondary-button" type="button">🎙️ إملاء بالصوت</button>
+            <button id="recordButton" class="secondary-button" type="button">تسجيل صوتي</button>
+          </div>
+        </form>
+      </section>
+      <p id="appMessage" class="app-message" role="status" aria-live="polite"></p>
+    </main>
+
+    <script src="app.js?v=5"></script>
+  </body>
+</html>
