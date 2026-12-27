@@ -419,9 +419,29 @@ h1 {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 10px;
   margin-top: 8px;
   font-weight: 700;
+}
+
+.audio-note-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.audio-note-actions .secondary-button {
+  min-height: 38px;
+  padding: 0 12px;
+  font-size: 0.85rem;
+  white-space: nowrap;
+}
+
+.send-note-button {
+  background: #12372a;
+  color: #fff;
 }
 
 .delete-note-button {

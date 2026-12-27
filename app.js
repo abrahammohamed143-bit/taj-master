@@ -244,12 +244,28 @@ function renderNotes() {
       audioControls.className = "audio-note";
       const label = document.createElement("span");
       label.textContent = "ملاحظة صوتية";
+      const audioButtons = document.createElement("div");
+      audioButtons.className = "audio-note-actions";
       const playButton = document.createElement("button");
       playButton.className = "secondary-button";
       playButton.type = "button";
       playButton.textContent = "▶ تشغيل";
       playButton.addEventListener("click", () => playAudioNote(note));
-      audioControls.append(label, playButton);
+      const sendButton = document.createElement("button");
+      sendButton.className = "secondary-button send-note-button";
+      sendButton.type = "button";
+      sendButton.textContent = "📤 ابعتها للسائق";
+      sendButton.addEventListener("click", () => {
+        if (sendButton.disabled) {
+          return;
+        }
+        sendButton.disabled = true;
+        shareAudioNote(note).finally(() => {
+          sendButton.disabled = false;
+        });
+      });
+      audioButtons.append(playButton, sendButton);
+      audioControls.append(label, audioButtons);
       card.append(audioControls);
     } else {
       const content = document.createElement("p");
@@ -398,6 +414,109 @@ async function playAudioNote(note) {
     await audio.play();
   } catch {
     showMessage("تعذر تشغيل التسجيل الصوتي.", true);
+  }
+}
+
+const SHARE_UNSUPPORTED_MESSAGE =
+  "المشاركة مش مدعومة في المتصفح ده، افتح التطبيق من Chrome";
+
+function audioFileExtension(blob) {
+  const type = (blob && blob.type ? blob.type : "").toLowerCase();
+  if (type.includes("webm")) {
+    return "webm";
+  }
+  if (type.includes("mp4") || type.includes("m4a") || type.includes("aac")) {
+    return "m4a";
+  }
+  if (type.includes("ogg")) {
+    return "ogg";
+  }
+  if (type.includes("wav")) {
+    return "wav";
+  }
+  if (type.includes("mpeg") || type.includes("mp3")) {
+    return "mp3";
+  }
+  return "webm";
+}
+
+function audioFileType(blob) {
+  const type = (blob && blob.type ? blob.type : "")
+    .split(";")[0]
+    .trim()
+    .toLowerCase();
+  return type.startsWith("audio/") ? type : "audio/webm";
+}
+
+function buildAudioShareName(note, blob) {
+  const pad = (value) => String(value).padStart(2, "0");
+  const createdAt = new Date(note.createdAt || Date.now());
+  const dateStamp = [
+    createdAt.getFullYear(),
+    pad(createdAt.getMonth() + 1),
+    pad(createdAt.getDate())
+  ].join("-");
+  const timeStamp = pad(createdAt.getHours()) + pad(createdAt.getMinutes());
+  const carNumber = selectedCar === null ? "" : String(selectedCar);
+  return ["taj-master", carNumber, dateStamp, timeStamp]
+    .filter(Boolean)
+    .join("-") + "." + audioFileExtension(blob);
+}
+
+async function shareAudioNote(note) {
+  if (window.TajMasterAndroid && note.audioSource === "native" && note.audioId) {
+    showMessage("جاري تجهيز التسجيل للمشاركة...");
+    try {
+      window.TajMasterAndroid.shareRecording(note.audioId);
+    } catch {
+      showMessage("تعذر فتح قائمة المشاركة. جرّب تاني.", true);
+    }
+    return;
+  }
+
+  showMessage("جاري تجهيز التسجيل للمشاركة...");
+  let audioBlob = null;
+  try {
+    audioBlob = note.audioData
+      ? await (await fetch(note.audioData)).blob()
+      : await getStoredAudio(note.audioId);
+  } catch {
+    audioBlob = null;
+  }
+  if (!audioBlob) {
+    showMessage("لم يتم العثور على التسجيل الصوتي.", true);
+    return;
+  }
+
+  if (typeof navigator.share !== "function" || typeof navigator.canShare !== "function") {
+    showMessage(SHARE_UNSUPPORTED_MESSAGE, true);
+    return;
+  }
+
+  let audioFile;
+  try {
+    audioFile = new File([audioBlob], buildAudioShareName(note, audioBlob), {
+      type: audioFileType(audioBlob)
+    });
+  } catch {
+    showMessage(SHARE_UNSUPPORTED_MESSAGE, true);
+    return;
+  }
+
+  if (!navigator.canShare({ files: [audioFile] })) {
+    showMessage(SHARE_UNSUPPORTED_MESSAGE, true);
+    return;
+  }
+
+  try {
+    await navigator.share({ files: [audioFile] });
+    showMessage("اتفتحت قائمة المشاركة. اختار واتساب وابعت للسائق.");
+  } catch (error) {
+    if (error && error.name === "AbortError") {
+      showMessage("");
+      return;
+    }
+    showMessage("تعذر فتح قائمة المشاركة. جرّب تاني.", true);
   }
 }
 
@@ -723,6 +842,10 @@ window.onNativeRecordingError = (message) => {
 
 window.onNativePlaybackError = (message) => {
   showMessage(message || "تعذر تشغيل التسجيل الصوتي.", true);
+};
+
+window.onNativeShareError = (message) => {
+  showMessage(message || "تعذر مشاركة التسجيل الصوتي.", true);
 };
 
 renderDriverSelection();

@@ -2,12 +2,15 @@ package com.tajmaster.app;
 
 import android.Manifest;
 import android.app.Activity;
+import android.content.ActivityNotFoundException;
+import android.content.ClipData;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.media.AudioAttributes;
 import android.media.AudioManager;
 import android.media.MediaPlayer;
 import android.media.MediaRecorder;
+import android.net.Uri;
 import android.os.Bundle;
 import android.speech.RecognitionListener;
 import android.speech.RecognizerIntent;
@@ -17,6 +20,8 @@ import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+
+import androidx.core.content.FileProvider;
 
 import org.json.JSONObject;
 
@@ -28,6 +33,8 @@ public class MainActivity extends Activity {
     private static final int AUDIO_PERMISSION_REQUEST = 42;
     private static final int MAX_RECORDING_MILLISECONDS = 300_000;
     private static final String APP_ASSET_PREFIX = "file:///android_asset/";
+    private static final String FILE_PROVIDER_AUTHORITY_SUFFIX = ".fileprovider";
+    private static final String SHARE_CHOOSER_TITLE = "ابعت التسجيل للسائق";
 
     private WebView webView;
     private SpeechRecognizer speechRecognizer;
@@ -255,6 +262,40 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void shareRecording(String recordingId) {
+        File recording = findRecording(recordingId);
+        if (recording == null || !recording.isFile()) {
+            callJavascript("onNativeShareError", "لم يتم العثور على التسجيل الصوتي.");
+            return;
+        }
+
+        Uri recordingUri;
+        try {
+            recordingUri = FileProvider.getUriForFile(
+                this,
+                getPackageName() + FILE_PROVIDER_AUTHORITY_SUFFIX,
+                recording
+            );
+        } catch (IllegalArgumentException exception) {
+            callJavascript("onNativeShareError", "تعذر تجهيز التسجيل للمشاركة.");
+            return;
+        }
+
+        Intent shareIntent = new Intent(Intent.ACTION_SEND);
+        shareIntent.setType("audio/*");
+        shareIntent.putExtra(Intent.EXTRA_STREAM, recordingUri);
+        shareIntent.setClipData(ClipData.newRawUri("تسجيل تاج ماستر", recordingUri));
+        shareIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+
+        Intent chooser = Intent.createChooser(shareIntent, SHARE_CHOOSER_TITLE);
+        chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        try {
+            startActivity(chooser);
+        } catch (ActivityNotFoundException exception) {
+            callJavascript("onNativeShareError", "مفيش تطبيق على الهاتف يقدر يشارك التسجيل.");
+        }
+    }
+
     private boolean requestAudioFocus() {
         if (audioManager == null) {
             return true;
@@ -393,6 +434,11 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void playRecording(String recordingId) {
             runOnUiThread(() -> MainActivity.this.playRecording(recordingId));
+        }
+
+        @JavascriptInterface
+        public void shareRecording(String recordingId) {
+            runOnUiThread(() -> MainActivity.this.shareRecording(recordingId));
         }
 
         @JavascriptInterface
