@@ -6,9 +6,9 @@
     <meta name="theme-color" content="#12372a" />
     <meta name="description" content="تاج ماستر لترتيب أرقام العربيات" />
     <title>تاج ماستر</title>
-    <link rel="icon" href="icon.svg?v=9" type="image/svg+xml" />
-    <link rel="manifest" href="manifest.webmanifest?v=9" />
-    <link rel="stylesheet" href="styles.css?v=9" />
+    <link rel="icon" href="icon.svg?v=10" type="image/svg+xml" />
+    <link rel="manifest" href="manifest.webmanifest?v=10" />
+    <link rel="stylesheet" href="styles.css?v=10" />
   </head>
   <body>
     <main class="app-shell">
@@ -46,6 +46,22 @@
         </form>
       </section>
 
+      <!-- بيانات المدير: مرة واحدة بس -->
+      <section id="managerRegistration" class="registration" aria-label="بيانات المدير" hidden>
+        <h2>بيانات المدير</h2>
+        <p class="registration-hint">اكتب اسمك ورقم تليفونك مرة واحدة، وهنحفظهم على الموبايل ده والسيرفر عشان السواقين يقدروا يكلموك على واتساب.</p>
+        <form id="managerRegistrationForm" class="registration-form">
+          <label for="managerNameInput">الاسم</label>
+          <input id="managerNameInput" type="text" autocomplete="name" placeholder="اكتب اسمك" required />
+          <label for="managerPhoneInput">رقم التليفون</label>
+          <input id="managerPhoneInput" type="tel" inputmode="tel" autocomplete="tel" placeholder="01xxxxxxxxx" required />
+          <div class="registration-actions">
+            <button id="saveManagerButton" class="primary-button" type="submit">حفظ البيانات</button>
+            <button id="managerRegistrationBackButton" class="secondary-button" type="button">رجوع</button>
+          </div>
+        </form>
+      </section>
+
       <!-- دخول المدير برقم سري -->
       <section id="managerPin" class="manager-pin" aria-label="دخول المدير" hidden>
         <h2>دخول المدير</h2>
@@ -65,6 +81,17 @@
           <span id="sessionLabel"></span>
           <button id="logoutButton" class="secondary-button session-button" type="button">خروج</button>
         </div>
+
+        <section id="managerProfile" class="manager-profile" hidden aria-label="بيانات المدير">
+          <div class="manager-profile-head">
+            <div>
+              <span class="assignment-label">بياناتي كمدير</span>
+              <p id="managerProfileName" class="manager-profile-name"></p>
+              <p id="managerProfilePhone" class="assignment-status driver-phone"></p>
+            </div>
+            <button id="editManagerProfileButton" class="secondary-button" type="button">تغيير بياناتي</button>
+          </div>
+        </section>
 
         <section id="managerDrivers" class="manager-drivers" hidden aria-label="السائقين المسجلين">
           <h2>السائقين المسجلين على العربيات</h2>
@@ -93,6 +120,11 @@
           <strong id="selectedDriverCar">لم يتم الاختيار</strong>
         </div>
         <button id="changeDriverCarButton" class="secondary-button" type="button">تغيير</button>
+      </section>
+
+      <section id="driverManagers" class="manager-drivers" hidden aria-label="المديرين">
+        <h2>التواصل مع المديرين</h2>
+        <div id="driverManagerList" class="manager-driver-list"></div>
       </section>
 
       <section class="controls">
@@ -164,7 +196,7 @@
       <p id="appMessage" class="app-message" role="status" aria-live="polite"></p>
     </main>
 
-    <script type="module" src="cloud.js?v=9"></script>
-    <script src="app.js?v=9"></script>
+    <script type="module" src="cloud.js?v=10"></script>
+    <script src="app.js?v=10"></script>
   </body>
 </html>

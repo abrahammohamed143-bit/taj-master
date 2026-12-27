@@ -710,3 +710,30 @@ button:disabled {
   margin: 2px 0;
 }
 
+
+.manager-profile {
+  margin-top: 12px;
+  padding: 14px 16px;
+  border-radius: 18px;
+  background: #fff;
+  box-shadow: 0 10px 24px rgba(18, 55, 42, 0.08);
+}
+
+.manager-profile-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.manager-profile-name {
+  margin: 2px 0;
+  font-weight: 800;
+  color: #12372a;
+}
+
+.manager-profile .secondary-button {
+  min-width: 116px;
+  min-height: 40px;
+  border-radius: 12px;
+}

@@ -21,6 +21,7 @@ const firebaseConfig = {
 };
 
 const DRIVERS_COLLECTION = "drivers";
+const MANAGERS_COLLECTION = "managers";
 
 let databasePromise = null;
 
@@ -70,6 +71,49 @@ async function saveDriver(profile) {
   }
 }
 
+async function saveManager(profile) {
+  try {
+    const database = await getDatabase();
+    const key = driverKey(profile.phone);
+    const previousKey = profile.previousPhone ? driverKey(profile.previousPhone) : "";
+    await setDoc(doc(database, MANAGERS_COLLECTION, key), {
+      name: String(profile.name || "").trim(),
+      phone: String(profile.phone || "").trim(),
+      waPhone: toWhatsAppNumber(profile.phone),
+      updatedAt: serverTimestamp()
+    });
+    // لو المدير غيّر رقمه، السجل القديم بيتفضى عشان مايتعرضش مرتين.
+    if (previousKey && previousKey !== key) {
+      await setDoc(doc(database, MANAGERS_COLLECTION, previousKey), {
+        name: "",
+        phone: "",
+        waPhone: "",
+        updatedAt: serverTimestamp()
+      });
+    }
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, error: String((error && error.message) || error) };
+  }
+}
+
+async function getManager(phone) {
+  const database = await getDatabase();
+  const snapshot = await getDoc(doc(database, MANAGERS_COLLECTION, driverKey(phone)));
+  if (!snapshot.exists()) {
+    return null;
+  }
+  return Object.assign({ id: snapshot.id }, snapshot.data());
+}
+
+async function listManagers() {
+  const database = await getDatabase();
+  const snapshot = await getDocs(collection(database, MANAGERS_COLLECTION));
+  return snapshot.docs
+    .map((item) => Object.assign({ id: item.id }, item.data()))
+    .filter((item) => String(item.name || "").trim() && String(item.phone || "").trim());
+}
+
 async function getDriver(phone) {
   const database = await getDatabase();
   const snapshot = await getDoc(doc(database, DRIVERS_COLLECTION, driverKey(phone)));
@@ -89,6 +133,9 @@ window.TajMasterCloud = {
   saveDriver,
   getDriver,
   listDrivers,
+  saveManager,
+  getManager,
+  listManagers,
   toWhatsAppNumber,
   driverKey,
   projectId: firebaseConfig.projectId

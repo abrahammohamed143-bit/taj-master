@@ -18,6 +18,7 @@ const CRANE_NOTES_STORAGE_KEY = "tajMasterCraneNotesV1";
 const CRANE_ASSIGNMENTS_STORAGE_KEY = "tajMasterCraneAssignmentsV1";
 const DRIVER_CAR_STORAGE_KEY = "tajMasterSelectedDriverCarV1";
 const DRIVER_PROFILE_STORAGE_KEY = "tajMasterDriverProfileV1";
+const MANAGER_PROFILE_STORAGE_KEY = "tajMasterManagerProfileV1";
 // رقم دخول المدير (PIN). غيّر الرقم من هنا لو حبيت.
 const MANAGER_PIN = "4060";
 const AUDIO_DATABASE_NAME = "tajMasterAudio";
@@ -85,8 +86,10 @@ try {
 let notesByCar = categoryNotes[selectedCategory];
 
 let driverProfile = null;
+let managerProfile = null;
 let isManagerMode = false;
 let driversByCar = {};
+let managerRegistrationReturn = "gate";
 
 try {
   const storedProfile = JSON.parse(localStorage.getItem(DRIVER_PROFILE_STORAGE_KEY) || "null");
@@ -95,6 +98,36 @@ try {
   }
 } catch {
   driverProfile = null;
+}
+
+try {
+  const storedManager = JSON.parse(localStorage.getItem(MANAGER_PROFILE_STORAGE_KEY) || "null");
+  if (storedManager && storedManager.name && storedManager.phone) {
+    managerProfile = { name: String(storedManager.name), phone: String(storedManager.phone) };
+  }
+} catch {
+  managerProfile = null;
+}
+
+function saveManagerProfileLocally() {
+  try {
+    localStorage.setItem(MANAGER_PROFILE_STORAGE_KEY, JSON.stringify(managerProfile));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function renderManagerProfile() {
+  const nameLabel = document.querySelector("#managerProfileName");
+  const phoneLabel = document.querySelector("#managerProfilePhone");
+  if (!managerProfile) {
+    nameLabel.textContent = "لسه مسجلتش بياناتك.";
+    phoneLabel.textContent = "";
+    return;
+  }
+  nameLabel.textContent = managerProfile.name;
+  phoneLabel.textContent = managerProfile.phone;
 }
 
 function saveSelectedDriverCar(carNumber) {
@@ -913,6 +946,7 @@ async function getCloud() {
 function hideEntryScreens() {
   document.querySelector("#roleGate").hidden = true;
   document.querySelector("#driverRegistration").hidden = true;
+  document.querySelector("#managerRegistration").hidden = true;
   document.querySelector("#managerPin").hidden = true;
 }
 
@@ -927,6 +961,8 @@ function showRoleGate() {
   document.querySelector("#appContent").hidden = true;
   document.querySelector("#sessionBar").hidden = true;
   document.querySelector("#managerDrivers").hidden = true;
+  document.querySelector("#managerProfile").hidden = true;
+  document.querySelector("#driverManagers").hidden = true;
   document.querySelector("#driverSelection").hidden = false;
   hideEntryScreens();
   document.querySelector("#roleGate").hidden = false;
@@ -942,6 +978,18 @@ function showDriverRegistration() {
   document.querySelector("#driverNameInput").value = driverProfile ? driverProfile.name : "";
   document.querySelector("#driverPhoneInput").value = driverProfile ? driverProfile.phone : "";
   document.querySelector("#driverNameInput").focus();
+}
+
+function showManagerDetailsForm(returnTo) {
+  hideEntryScreens();
+  managerRegistrationReturn = returnTo;
+  document.querySelector("#appContent").hidden = true;
+  document.querySelector("#sessionBar").hidden = true;
+  document.querySelector("#managerRegistration").hidden = false;
+  document.querySelector("#managerNameInput").value = managerProfile ? managerProfile.name : "";
+  document.querySelector("#managerPhoneInput").value = managerProfile ? managerProfile.phone : "";
+  document.querySelector("#managerNameInput").focus();
+  showMessage("");
 }
 
 function showManagerPin() {
@@ -960,12 +1008,121 @@ async function startDriverSession() {
   driversByCar = {};
   document.querySelector("#appContent").hidden = false;
   document.querySelector("#managerDrivers").hidden = true;
+  document.querySelector("#managerProfile").hidden = true;
+  document.querySelector("#driverManagers").hidden = false;
   document.querySelector("#driverSelection").hidden = false;
   showSessionBar("سائق: " + driverProfile.name + " — " + driverProfile.phone);
   renderDriverSelection();
   renderCars(searchInput.value);
   showMessage("أهلاً " + driverProfile.name + "، اختار العربية اللي بتركبها.");
   await restoreDriverCarFromCloud();
+  await loadManagersFromCloud();
+}
+
+async function loadManagersFromCloud() {
+  const container = document.querySelector("#driverManagerList");
+  container.replaceChildren();
+  const loading = document.createElement("p");
+  loading.className = "empty-state";
+  loading.textContent = "جاري تحميل أرقام المديرين...";
+  container.append(loading);
+
+  const cloud = await getCloud();
+  if (!cloud || typeof cloud.listManagers !== "function") {
+    container.replaceChildren();
+    const offline = document.createElement("p");
+    offline.className = "empty-state";
+    offline.textContent = "مفيش اتصال بالسيرفر. جرّب تاني بعد شوية.";
+    container.append(offline);
+    return;
+  }
+
+  try {
+    const records = await cloud.listManagers();
+    renderDriverManagers(records || []);
+  } catch (error) {
+    container.replaceChildren();
+    const failed = document.createElement("p");
+    failed.className = "empty-state";
+    failed.textContent = "تعذر تحميل أرقام المديرين.";
+    container.append(failed);
+  }
+}
+
+function renderDriverManagers(records) {
+  const container = document.querySelector("#driverManagerList");
+  container.replaceChildren();
+  const managers = records
+    .map((record) => ({
+      name: String(record.name || "").trim(),
+      phone: String(record.phone || "").trim(),
+      waPhone: String(record.waPhone || "").trim()
+    }))
+    .filter((manager) => manager.name && manager.phone);
+
+  if (managers.length === 0) {
+    const empty = document.createElement("p");
+    empty.className = "empty-state";
+    empty.textContent = "لسه مفيش مدير مسجل.";
+    container.append(empty);
+    return;
+  }
+
+  managers.forEach((manager) => {
+    const row = document.createElement("article");
+    row.className = "manager-driver-row";
+
+    const details = document.createElement("div");
+    details.className = "manager-driver-details";
+
+    const nameLabel = document.createElement("strong");
+    nameLabel.textContent = manager.name;
+    const phoneLabel = document.createElement("span");
+    phoneLabel.className = "driver-phone";
+    phoneLabel.textContent = manager.phone;
+    details.append(nameLabel, phoneLabel);
+
+    const whatsapp = document.createElement("a");
+    whatsapp.className = "primary-button whatsapp-button";
+    whatsapp.href = "https://wa.me/" + (manager.waPhone || toWhatsAppNumber(manager.phone));
+    whatsapp.target = "_blank";
+    whatsapp.rel = "noopener";
+    whatsapp.textContent = "واتساب";
+
+    row.append(details, whatsapp);
+    container.append(row);
+  });
+}
+
+async function saveManagerToCloud(previousPhone, quiet = false) {
+  if (!managerProfile) {
+    return false;
+  }
+  const cloud = await getCloud();
+  if (!cloud || typeof cloud.saveManager !== "function") {
+    if (!quiet) {
+      showMessage("اتحفظت بياناتك على الموبايل بس، مفيش اتصال بالسيرفر.", true);
+    }
+    return false;
+  }
+  if (!quiet) {
+    showMessage("جاري حفظ بياناتك على السيرفر...");
+  }
+  const result = await cloud.saveManager({
+    name: managerProfile.name,
+    phone: managerProfile.phone,
+    previousPhone: previousPhone || ""
+  });
+  if (result && result.ok) {
+    if (!quiet) {
+      showMessage("اتحفظت بياناتك، والسواقين هيشوفوا رقمك.");
+    }
+    return true;
+  }
+  if (!quiet) {
+    showMessage("اتحفظت بياناتك على الموبايل بس، والسيرفر مرحبش البيانات. جرّب تاني.", true);
+  }
+  return false;
 }
 
 async function restoreDriverCarFromCloud() {
@@ -1028,10 +1185,14 @@ async function startManagerSession() {
   driversByCar = {};
   document.querySelector("#appContent").hidden = false;
   document.querySelector("#driverSelection").hidden = true;
+  document.querySelector("#driverManagers").hidden = true;
   document.querySelector("#managerDrivers").hidden = false;
-  showSessionBar("وضع المدير");
+  document.querySelector("#managerProfile").hidden = false;
+  showSessionBar("مدير: " + managerProfile.name);
+  renderManagerProfile();
   renderCarDriverSection();
   await loadDriversFromCloud();
+  await saveManagerToCloud(undefined, true);
 }
 
 async function loadDriversFromCloud() {
@@ -1210,7 +1371,61 @@ document.querySelector("#managerPinForm").addEventListener("submit", async (even
     return;
   }
   document.querySelector("#managerPinInput").value = "";
+  if (!managerProfile) {
+    showManagerDetailsForm("gate");
+    return;
+  }
   await startManagerSession();
+});
+
+document.querySelector("#managerRegistrationForm").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const name = document.querySelector("#managerNameInput").value.trim();
+  const phone = document.querySelector("#managerPhoneInput").value.trim();
+  if (name.length < 3) {
+    showMessage("اكتب اسمك كامل.", true);
+    return;
+  }
+  const digits = normalizePhoneDigits(phone);
+  if (digits.length < 10 || digits.length > 15) {
+    showMessage("رقم التليفون مش صحيح. اكتبه بالأرقام.", true);
+    return;
+  }
+  const previousPhone = managerProfile ? managerProfile.phone : "";
+  managerProfile = { name, phone };
+  if (!saveManagerProfileLocally()) {
+    showMessage("تعذر حفظ بياناتك على الموبايل.", true);
+    return;
+  }
+  if (managerRegistrationReturn === "session") {
+    hideEntryScreens();
+    document.querySelector("#appContent").hidden = false;
+    document.querySelector("#managerProfile").hidden = false;
+    showSessionBar("مدير: " + managerProfile.name);
+    renderManagerProfile();
+    showMessage("اتحفظت بياناتك الجديدة.");
+    await saveManagerToCloud(previousPhone);
+    return;
+  }
+  await startManagerSession();
+  await saveManagerToCloud(previousPhone);
+});
+
+document.querySelector("#editManagerProfileButton").addEventListener("click", () => {
+  showManagerDetailsForm("session");
+});
+
+document.querySelector("#managerRegistrationBackButton").addEventListener("click", () => {
+  if (managerRegistrationReturn === "session") {
+    hideEntryScreens();
+    document.querySelector("#appContent").hidden = false;
+    document.querySelector("#managerProfile").hidden = false;
+    showSessionBar("مدير: " + managerProfile.name);
+    renderManagerProfile();
+    showMessage("");
+    return;
+  }
+  showRoleGate();
 });
 
 renderDriverSelection();
