@@ -4,6 +4,8 @@ import android.Manifest;
 import android.app.Activity;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.media.AudioAttributes;
+import android.media.AudioManager;
 import android.media.MediaPlayer;
 import android.media.MediaRecorder;
 import android.os.Bundle;
@@ -31,6 +33,9 @@ public class MainActivity extends Activity {
     private SpeechRecognizer speechRecognizer;
     private MediaRecorder recorder;
     private MediaPlayer player;
+    private AudioManager audioManager;
+    private AudioManager.OnAudioFocusChangeListener audioFocusChangeListener;
+    private Object audioFocusRequest;
     private File currentRecording;
     private String pendingAudioAction;
 
@@ -38,9 +43,11 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
+        audioManager = (AudioManager) getSystemService(AUDIO_SERVICE);
         webView = new WebView(this);
         webView.getSettings().setJavaScriptEnabled(true);
         webView.getSettings().setDomStorageEnabled(true);
+        webView.getSettings().setMediaPlaybackRequiresUserGesture(false);
         webView.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
@@ -216,21 +223,83 @@ public class MainActivity extends Activity {
         }
 
         releasePlayer();
+        releaseAudioFocus();
         player = new MediaPlayer();
+        player.setAudioAttributes(new AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_MEDIA)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+            .build());
+        player.setVolume(1.0f, 1.0f);
         player.setOnCompletionListener(completedPlayer -> releasePlayer());
         player.setOnErrorListener((failedPlayer, what, extra) -> {
             releasePlayer();
+            releaseAudioFocus();
             callJavascript("onNativePlaybackError", "تعذر تشغيل التسجيل الصوتي.");
             return true;
         });
         try {
             player.setDataSource(recording.getAbsolutePath());
-            player.setOnPreparedListener(MediaPlayer::start);
+            player.setOnPreparedListener(preparedPlayer -> {
+                if (requestAudioFocus()) {
+                    preparedPlayer.start();
+                } else {
+                    releasePlayer();
+                    callJavascript("onNativePlaybackError", "التطبيق مشغول بصوت آخر. أوقفه ثم حاول مرة أخرى.");
+                }
+            });
             player.prepareAsync();
         } catch (IOException | RuntimeException exception) {
             releasePlayer();
+            releaseAudioFocus();
             callJavascript("onNativePlaybackError", "تعذر تشغيل التسجيل الصوتي.");
         }
+    }
+
+    private boolean requestAudioFocus() {
+        if (audioManager == null) {
+            return true;
+        }
+        if (audioFocusChangeListener == null) {
+            audioFocusChangeListener = focusChange -> {
+                if (focusChange == AudioManager.AUDIOFOCUS_LOSS
+                    || focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT
+                    || focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK) {
+                    releasePlayer();
+                    releaseAudioFocus();
+                }
+            };
+        }
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+            android.media.AudioFocusRequest request = new android.media.AudioFocusRequest.Builder(
+                AudioManager.AUDIOFOCUS_GAIN
+            )
+                .setAudioAttributes(new AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build())
+                .setOnAudioFocusChangeListener(audioFocusChangeListener)
+                .build();
+            audioFocusRequest = request;
+            return audioManager.requestAudioFocus(request) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
+        }
+        return audioManager.requestAudioFocus(
+            audioFocusChangeListener,
+            AudioManager.STREAM_MUSIC,
+            AudioManager.AUDIOFOCUS_GAIN
+        ) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
+    }
+
+    private void releaseAudioFocus() {
+        if (audioManager == null) {
+            return;
+        }
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O
+            && audioFocusRequest instanceof android.media.AudioFocusRequest) {
+            audioManager.abandonAudioFocusRequest((android.media.AudioFocusRequest) audioFocusRequest);
+        } else if (audioFocusChangeListener != null) {
+            audioManager.abandonAudioFocus(audioFocusChangeListener);
+        }
+        audioFocusRequest = null;
     }
 
     private void releaseSpeechRecognizer() {
@@ -242,9 +311,13 @@ public class MainActivity extends Activity {
 
     private void releasePlayer() {
         if (player != null) {
+            if (player.isPlaying()) {
+                player.stop();
+            }
             player.release();
             player = null;
         }
+        releaseAudioFocus();
     }
 
     private void callJavascript(String callback, String value) {
@@ -288,6 +361,7 @@ public class MainActivity extends Activity {
         }
         releaseSpeechRecognizer();
         releasePlayer();
+        releaseAudioFocus();
         super.onDestroy();
     }
 
