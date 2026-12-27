@@ -1,0 +1,334 @@
+package com.tajmaster.app;
+
+import android.Manifest;
+import android.app.Activity;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.media.MediaPlayer;
+import android.media.MediaRecorder;
+import android.os.Bundle;
+import android.speech.RecognitionListener;
+import android.speech.RecognizerIntent;
+import android.speech.SpeechRecognizer;
+import android.webkit.JavascriptInterface;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+
+import org.json.JSONObject;
+
+import java.io.File;
+import java.io.IOException;
+import java.util.ArrayList;
+
+public class MainActivity extends Activity {
+    private static final int AUDIO_PERMISSION_REQUEST = 42;
+    private static final int MAX_RECORDING_MILLISECONDS = 300_000;
+    private static final String APP_ASSET_PREFIX = "file:///android_asset/";
+
+    private WebView webView;
+    private SpeechRecognizer speechRecognizer;
+    private MediaRecorder recorder;
+    private MediaPlayer player;
+    private File currentRecording;
+    private String pendingAudioAction;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+
+        webView = new WebView(this);
+        webView.getSettings().setJavaScriptEnabled(true);
+        webView.getSettings().setDomStorageEnabled(true);
+        webView.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                return !request.getUrl().toString().startsWith(APP_ASSET_PREFIX);
+            }
+
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, String url) {
+                return !url.startsWith(APP_ASSET_PREFIX);
+            }
+        });
+        webView.setWebChromeClient(new WebChromeClient());
+        webView.addJavascriptInterface(new AndroidBridge(), "TajMasterAndroid");
+        setContentView(webView);
+        webView.loadUrl("file:///android_asset/index.html");
+    }
+
+    private void runWithAudioPermission(String action) {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            runAudioAction(action);
+            return;
+        }
+        pendingAudioAction = action;
+        requestPermissions(
+            new String[]{Manifest.permission.RECORD_AUDIO},
+            AUDIO_PERMISSION_REQUEST
+        );
+    }
+
+    private void runAudioAction(String action) {
+        if ("speech".equals(action)) {
+            beginSpeechRecognition();
+        } else if ("record".equals(action)) {
+            beginRecording();
+        }
+    }
+
+    private void beginSpeechRecognition() {
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            callJavascript("onNativeSpeechError", "لا تتوفر خدمة التعرف على الكلام على الهاتف.");
+            return;
+        }
+
+        releaseSpeechRecognizer();
+        speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this);
+        speechRecognizer.setRecognitionListener(new RecognitionListener() {
+            @Override public void onReadyForSpeech(Bundle params) {}
+            @Override public void onBeginningOfSpeech() {}
+            @Override public void onRmsChanged(float rmsdB) {}
+            @Override public void onBufferReceived(byte[] buffer) {}
+            @Override public void onEndOfSpeech() {}
+            @Override public void onEvent(int eventType, Bundle params) {}
+            @Override public void onPartialResults(Bundle partialResults) {}
+
+            @Override
+            public void onError(int error) {
+                callJavascript("onNativeSpeechError", speechErrorMessage(error));
+                releaseSpeechRecognizer();
+            }
+
+            @Override
+            public void onResults(Bundle results) {
+                ArrayList<String> matches = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                if (matches == null || matches.isEmpty()) {
+                    callJavascript("onNativeSpeechError", "لم أسمع كلامًا واضحًا. جرّب مرة أخرى.");
+                } else {
+                    callJavascript("onNativeSpeechResult", matches.get(0));
+                }
+                releaseSpeechRecognizer();
+            }
+        });
+
+        Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ar-EG");
+        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "ar-EG");
+        intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false);
+        try {
+            speechRecognizer.startListening(intent);
+        } catch (RuntimeException exception) {
+            callJavascript("onNativeSpeechError", "تعذر بدء الإملاء الصوتي.");
+            releaseSpeechRecognizer();
+        }
+    }
+
+    private String speechErrorMessage(int error) {
+        if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
+            return "اسمح للتطبيق باستخدام الميكروفون من إعدادات الهاتف.";
+        }
+        if (error == SpeechRecognizer.ERROR_NETWORK
+            || error == SpeechRecognizer.ERROR_NETWORK_TIMEOUT
+            || error == SpeechRecognizer.ERROR_SERVER) {
+            return "تعذر التعرف على الكلام. تحقق من خدمة الصوت أو اتصال الإنترنت.";
+        }
+        if (error == SpeechRecognizer.ERROR_NO_MATCH
+            || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
+            return "لم أسمع كلامًا واضحًا. جرّب مرة أخرى.";
+        }
+        return "تعذر التعرف على الكلام. جرّب مرة أخرى.";
+    }
+
+    private void beginRecording() {
+        if (recorder != null) {
+            callJavascript("onNativeRecordingError", "هناك تسجيل صوتي قيد التشغيل بالفعل.");
+            return;
+        }
+
+        File recordingsDirectory = new File(getFilesDir(), "voice");
+        if (!recordingsDirectory.exists() && !recordingsDirectory.mkdirs()) {
+            callJavascript("onNativeRecordingError", "تعذر تجهيز مساحة حفظ التسجيلات.");
+            return;
+        }
+
+        currentRecording = new File(recordingsDirectory, "memo_" + System.currentTimeMillis() + ".m4a");
+        MediaRecorder newRecorder = new MediaRecorder();
+        try {
+            newRecorder.setAudioSource(MediaRecorder.AudioSource.MIC);
+            newRecorder.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4);
+            newRecorder.setAudioEncoder(MediaRecorder.AudioEncoder.AAC);
+            newRecorder.setMaxDuration(MAX_RECORDING_MILLISECONDS);
+            newRecorder.setOnInfoListener((mediaRecorder, what, extra) -> {
+                if (what == MediaRecorder.MEDIA_RECORDER_INFO_MAX_DURATION_REACHED) {
+                    finishRecording();
+                }
+            });
+            newRecorder.setOutputFile(currentRecording.getAbsolutePath());
+            newRecorder.prepare();
+            newRecorder.start();
+            recorder = newRecorder;
+            callJavascript("onNativeRecordingStarted");
+        } catch (IOException | RuntimeException exception) {
+            newRecorder.release();
+            currentRecording.delete();
+            currentRecording = null;
+            callJavascript("onNativeRecordingError", "تعذر بدء التسجيل. تحقق من إذن الميكروفون.");
+        }
+    }
+
+    private void finishRecording() {
+        if (recorder == null || currentRecording == null) {
+            return;
+        }
+
+        File completedRecording = currentRecording;
+        try {
+            recorder.stop();
+            recorder.release();
+            recorder = null;
+            currentRecording = null;
+            callJavascript("onNativeRecordingFinished", completedRecording.getName());
+        } catch (RuntimeException exception) {
+            recorder.reset();
+            recorder.release();
+            recorder = null;
+            currentRecording = null;
+            completedRecording.delete();
+            callJavascript("onNativeRecordingError", "لم يتم حفظ التسجيل. حاول تسجيل مقطع أطول.");
+        }
+    }
+
+    private File findRecording(String recordingId) {
+        if (recordingId == null || !recordingId.matches("memo_[0-9]+\\.m4a")) {
+            return null;
+        }
+        return new File(new File(getFilesDir(), "voice"), recordingId);
+    }
+
+    private void playRecording(String recordingId) {
+        File recording = findRecording(recordingId);
+        if (recording == null || !recording.isFile()) {
+            callJavascript("onNativePlaybackError", "لم يتم العثور على التسجيل الصوتي.");
+            return;
+        }
+
+        releasePlayer();
+        player = new MediaPlayer();
+        player.setOnCompletionListener(completedPlayer -> releasePlayer());
+        player.setOnErrorListener((failedPlayer, what, extra) -> {
+            releasePlayer();
+            callJavascript("onNativePlaybackError", "تعذر تشغيل التسجيل الصوتي.");
+            return true;
+        });
+        try {
+            player.setDataSource(recording.getAbsolutePath());
+            player.setOnPreparedListener(MediaPlayer::start);
+            player.prepareAsync();
+        } catch (IOException | RuntimeException exception) {
+            releasePlayer();
+            callJavascript("onNativePlaybackError", "تعذر تشغيل التسجيل الصوتي.");
+        }
+    }
+
+    private void releaseSpeechRecognizer() {
+        if (speechRecognizer != null) {
+            speechRecognizer.destroy();
+            speechRecognizer = null;
+        }
+    }
+
+    private void releasePlayer() {
+        if (player != null) {
+            player.release();
+            player = null;
+        }
+    }
+
+    private void callJavascript(String callback, String value) {
+        if (webView != null) {
+            webView.evaluateJavascript(
+                "window." + callback + "(" + JSONObject.quote(value) + ")",
+                null
+            );
+        }
+    }
+
+    private void callJavascript(String callback) {
+        if (webView != null) {
+            webView.evaluateJavascript("window." + callback + "()", null);
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode != AUDIO_PERMISSION_REQUEST || pendingAudioAction == null) {
+            return;
+        }
+
+        String action = pendingAudioAction;
+        pendingAudioAction = null;
+        if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+            runAudioAction(action);
+        } else if ("speech".equals(action)) {
+            callJavascript("onNativeSpeechError", "اسمح للتطبيق باستخدام الميكروفون للكتابة بالصوت.");
+        } else {
+            callJavascript("onNativeRecordingError", "اسمح للتطبيق باستخدام الميكروفون للتسجيل.");
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (recorder != null) {
+            recorder.release();
+            recorder = null;
+        }
+        releaseSpeechRecognizer();
+        releasePlayer();
+        super.onDestroy();
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (webView != null && webView.canGoBack()) {
+            webView.goBack();
+        } else {
+            super.onBackPressed();
+        }
+    }
+
+    private class AndroidBridge {
+        @JavascriptInterface
+        public void startSpeechRecognition() {
+            runOnUiThread(() -> runWithAudioPermission("speech"));
+        }
+
+        @JavascriptInterface
+        public void startRecording() {
+            runOnUiThread(() -> runWithAudioPermission("record"));
+        }
+
+        @JavascriptInterface
+        public void stopRecording() {
+            runOnUiThread(MainActivity.this::finishRecording);
+        }
+
+        @JavascriptInterface
+        public void playRecording(String recordingId) {
+            runOnUiThread(() -> MainActivity.this.playRecording(recordingId));
+        }
+
+        @JavascriptInterface
+        public void deleteRecording(String recordingId) {
+            runOnUiThread(() -> {
+                File recording = findRecording(recordingId);
+                if (recording != null && recording.exists() && !recording.delete()) {
+                    callJavascript("onNativePlaybackError", "تعذر حذف التسجيل الصوتي.");
+                }
+            });
+        }
+    }
+}
