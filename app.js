@@ -17,6 +17,9 @@ const NOTES_STORAGE_KEY = "tajMasterNotesByCarV1";
 const CRANE_NOTES_STORAGE_KEY = "tajMasterCraneNotesV1";
 const CRANE_ASSIGNMENTS_STORAGE_KEY = "tajMasterCraneAssignmentsV1";
 const DRIVER_CAR_STORAGE_KEY = "tajMasterSelectedDriverCarV1";
+const DRIVER_PROFILE_STORAGE_KEY = "tajMasterDriverProfileV1";
+// رقم دخول المدير (PIN). غيّر الرقم من هنا لو حبيت.
+const MANAGER_PIN = "4060";
 const AUDIO_DATABASE_NAME = "tajMasterAudio";
 const AUDIO_STORE_NAME = "recordings";
 const MAX_RECORDING_MILLISECONDS = 300_000;
@@ -81,17 +84,31 @@ try {
 
 let notesByCar = categoryNotes[selectedCategory];
 
+let driverProfile = null;
+let isManagerMode = false;
+let driversByCar = {};
+
+try {
+  const storedProfile = JSON.parse(localStorage.getItem(DRIVER_PROFILE_STORAGE_KEY) || "null");
+  if (storedProfile && storedProfile.name && storedProfile.phone) {
+    driverProfile = { name: String(storedProfile.name), phone: String(storedProfile.phone) };
+  }
+} catch {
+  driverProfile = null;
+}
+
 function saveSelectedDriverCar(carNumber) {
   try {
     localStorage.setItem(DRIVER_CAR_STORAGE_KEY, carNumber);
     selectedDriverCar = carNumber;
-    renderDriverSelection();
-    renderCars(searchInput.value);
-    return true;
   } catch {
     showMessage("تعذر حفظ العربية المختارة.", true);
     return false;
   }
+  renderDriverSelection();
+  renderCars(searchInput.value);
+  syncDriverAssignment(carNumber);
+  return true;
 }
 
 function renderDriverSelection() {
@@ -102,6 +119,10 @@ function renderDriverSelection() {
 }
 
 function renderDriverAssignmentSection() {
+  if (isManagerMode) {
+    document.querySelector("#driverAssignmentSection").hidden = true;
+    return;
+  }
   if (selectedCategory !== "cars" || selectedCar === null) {
     document.querySelector("#driverAssignmentSection").hidden = true;
     return;
@@ -302,6 +323,7 @@ function openCar(carNumber) {
   } else {
     renderDriverAssignmentSection();
   }
+  renderCarDriverSection();
   renderNotes();
   showMessage("");
   detailPanel.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -674,6 +696,12 @@ function renderCars(query = "") {
       badge.textContent = String(count) + " ملاحظة";
       card.append(badge);
     }
+    if (isManagerMode && driversByCar[String(number)]) {
+      const driverBadge = document.createElement("span");
+      driverBadge.className = "note-count driver-badge";
+      driverBadge.textContent = driversByCar[String(number)].name;
+      card.append(driverBadge);
+    }
     if (selectedCategory === "cranes") {
       const assignedCount = getCraneAssignments(String(number)).length;
       if (assignedCount > 0) {
@@ -848,8 +876,346 @@ window.onNativeShareError = (message) => {
   showMessage(message || "تعذر مشاركة التسجيل الصوتي.", true);
 };
 
+
+// ===== أدوار التطبيق: سائق / مدير =====
+
+function normalizePhoneDigits(value) {
+  return String(value || "").replace(/\D/g, "");
+}
+
+function toWhatsAppNumber(value) {
+  let digits = normalizePhoneDigits(value);
+  if (digits.startsWith("00")) {
+    digits = digits.slice(2);
+  }
+  if (digits.length === 11 && digits.startsWith("0")) {
+    digits = "20" + digits.slice(1);
+  } else if (digits.length === 10 && digits.startsWith("1")) {
+    digits = "20" + digits;
+  }
+  return digits;
+}
+
+async function getCloud() {
+  if (window.TajMasterCloud) {
+    return window.TajMasterCloud;
+  }
+  const deadline = Date.now() + 8000;
+  while (Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    if (window.TajMasterCloud) {
+      return window.TajMasterCloud;
+    }
+  }
+  return null;
+}
+
+function hideEntryScreens() {
+  document.querySelector("#roleGate").hidden = true;
+  document.querySelector("#driverRegistration").hidden = true;
+  document.querySelector("#managerPin").hidden = true;
+}
+
+function showSessionBar(label) {
+  document.querySelector("#sessionBar").hidden = false;
+  document.querySelector("#sessionLabel").textContent = label;
+}
+
+function showRoleGate() {
+  isManagerMode = false;
+  driversByCar = {};
+  document.querySelector("#appContent").hidden = true;
+  document.querySelector("#sessionBar").hidden = true;
+  document.querySelector("#managerDrivers").hidden = true;
+  document.querySelector("#driverSelection").hidden = false;
+  hideEntryScreens();
+  document.querySelector("#roleGate").hidden = false;
+  closeCar();
+  showMessage("");
+}
+
+function showDriverRegistration() {
+  hideEntryScreens();
+  document.querySelector("#appContent").hidden = true;
+  document.querySelector("#sessionBar").hidden = true;
+  document.querySelector("#driverRegistration").hidden = false;
+  document.querySelector("#driverNameInput").value = driverProfile ? driverProfile.name : "";
+  document.querySelector("#driverPhoneInput").value = driverProfile ? driverProfile.phone : "";
+  document.querySelector("#driverNameInput").focus();
+}
+
+function showManagerPin() {
+  hideEntryScreens();
+  document.querySelector("#appContent").hidden = true;
+  document.querySelector("#sessionBar").hidden = true;
+  document.querySelector("#managerPin").hidden = false;
+  document.querySelector("#managerPinInput").value = "";
+  document.querySelector("#managerPinInput").focus();
+  showMessage("");
+}
+
+async function startDriverSession() {
+  hideEntryScreens();
+  isManagerMode = false;
+  driversByCar = {};
+  document.querySelector("#appContent").hidden = false;
+  document.querySelector("#managerDrivers").hidden = true;
+  document.querySelector("#driverSelection").hidden = false;
+  showSessionBar("سائق: " + driverProfile.name + " — " + driverProfile.phone);
+  renderDriverSelection();
+  renderCars(searchInput.value);
+  showMessage("أهلاً " + driverProfile.name + "، اختار العربية اللي بتركبها.");
+  await restoreDriverCarFromCloud();
+}
+
+async function restoreDriverCarFromCloud() {
+  const cloud = await getCloud();
+  if (!cloud) {
+    showMessage("مفيش اتصال بالسيرفر دلوقتي. اختار عربيتك وهنحاول نحفظها تاني.", true);
+    return;
+  }
+  try {
+    const record = await cloud.getDriver(driverProfile.phone);
+    if (record && record.car && CATEGORY_DATA.cars.numbers.includes(String(record.car))) {
+      selectedDriverCar = String(record.car);
+      try {
+        localStorage.setItem(DRIVER_CAR_STORAGE_KEY, selectedDriverCar);
+      } catch {}
+      renderDriverSelection();
+      renderCars(searchInput.value);
+      showMessage("العربية المسجلة لك: " + selectedDriverCar);
+      return;
+    }
+    if (selectedDriverCar) {
+      await syncDriverAssignment(selectedDriverCar, true);
+    }
+  } catch (error) {
+    showMessage("تعذر قراءة بياناتك من السيرفر. جرّب تاني بعد شوية.", true);
+  }
+}
+
+async function syncDriverAssignment(carNumber, quiet = false) {
+  if (!driverProfile) {
+    return;
+  }
+  const cloud = await getCloud();
+  if (!cloud) {
+    if (!quiet) {
+      showMessage("اتحفظت العربية على الموبايل بس، مفيش اتصال بالسيرفر.", true);
+    }
+    return;
+  }
+  if (!quiet) {
+    showMessage("جاري حفظ العربية " + carNumber + " على السيرفر...");
+  }
+  const result = await cloud.saveDriver({
+    name: driverProfile.name,
+    phone: driverProfile.phone,
+    car: carNumber
+  });
+  if (result && result.ok) {
+    if (!quiet) {
+      showMessage("اتحفظت العربية " + carNumber + " باسمك على السيرفر.");
+    }
+  } else {
+    showMessage("اتحفظت على الموبايل بس، والسيرفر مرحبش البيانات. جرّب تاني.", true);
+  }
+}
+
+async function startManagerSession() {
+  hideEntryScreens();
+  isManagerMode = true;
+  driversByCar = {};
+  document.querySelector("#appContent").hidden = false;
+  document.querySelector("#driverSelection").hidden = true;
+  document.querySelector("#managerDrivers").hidden = false;
+  showSessionBar("وضع المدير");
+  renderCarDriverSection();
+  await loadDriversFromCloud();
+}
+
+async function loadDriversFromCloud() {
+  const container = document.querySelector("#managerDriverList");
+  container.replaceChildren();
+  const loading = document.createElement("p");
+  loading.className = "empty-state";
+  loading.textContent = "جاري تحميل السائقين...";
+  container.append(loading);
+
+  const cloud = await getCloud();
+  if (!cloud) {
+    container.replaceChildren();
+    const error = document.createElement("p");
+    error.className = "empty-state";
+    error.textContent = "مفيش اتصال بالسيرفر. جرّب تاني بعد شوية.";
+    container.append(error);
+    return;
+  }
+
+  try {
+    const records = await cloud.listDrivers();
+    driversByCar = {};
+    records.forEach((record) => {
+      const carNumber = String(record.car || "").trim();
+      if (!carNumber) {
+        return;
+      }
+      driversByCar[carNumber] = {
+        name: String(record.name || ""),
+        phone: String(record.phone || ""),
+        waPhone: record.waPhone || toWhatsAppNumber(record.phone)
+      };
+    });
+    renderManagerDrivers();
+    renderCarDriverSection();
+    renderCars(searchInput.value);
+  } catch (error) {
+    container.replaceChildren();
+    const failed = document.createElement("p");
+    failed.className = "empty-state";
+    failed.textContent = "تعذر تحميل السائقين من السيرفر.";
+    container.append(failed);
+  }
+}
+
+function buildWhatsAppLink(number) {
+  return "https://wa.me/" + toWhatsAppNumber(number);
+}
+
+function renderManagerDrivers() {
+  const container = document.querySelector("#managerDriverList");
+  container.replaceChildren();
+  const cars = Object.keys(driversByCar).sort((a, b) => Number(a) - Number(b));
+
+  if (cars.length === 0) {
+    const empty = document.createElement("p");
+    empty.className = "empty-state";
+    empty.textContent = "لسه مفيش سائقين مسجلين على أي عربية.";
+    container.append(empty);
+    return;
+  }
+
+  cars.forEach((carNumber) => {
+    const driver = driversByCar[carNumber];
+    const row = document.createElement("article");
+    row.className = "manager-driver-row";
+
+    const details = document.createElement("div");
+    details.className = "manager-driver-details";
+
+    const carLabel = document.createElement("strong");
+    carLabel.textContent = "عربية " + carNumber;
+    const nameLabel = document.createElement("span");
+    nameLabel.textContent = driver.name;
+    const phoneLabel = document.createElement("span");
+    phoneLabel.className = "driver-phone";
+    phoneLabel.textContent = driver.phone;
+    details.append(carLabel, nameLabel, phoneLabel);
+
+    const whatsapp = document.createElement("a");
+    whatsapp.className = "primary-button whatsapp-button";
+    whatsapp.href = buildWhatsAppLink(driver.phone);
+    whatsapp.target = "_blank";
+    whatsapp.rel = "noopener";
+    whatsapp.textContent = "واتساب";
+
+    row.append(details, whatsapp);
+    container.append(row);
+  });
+}
+
+function renderCarDriverSection() {
+  const section = document.querySelector("#carDriverSection");
+  if (!isManagerMode || selectedCategory !== "cars" || selectedCar === null) {
+    section.hidden = true;
+    return;
+  }
+
+  section.hidden = false;
+  const driver = driversByCar[String(selectedCar)];
+  const nameLabel = document.querySelector("#carDriverName");
+  const phoneLabel = document.querySelector("#carDriverPhone");
+  const whatsapp = document.querySelector("#carDriverWhatsApp");
+
+  if (!driver) {
+    nameLabel.textContent = "لسه محدش سجل على العربية دي.";
+    phoneLabel.textContent = "";
+    whatsapp.hidden = true;
+    whatsapp.removeAttribute("href");
+    return;
+  }
+
+  nameLabel.textContent = driver.name;
+  phoneLabel.textContent = driver.phone;
+  whatsapp.hidden = false;
+  whatsapp.href = buildWhatsAppLink(driver.phone);
+}
+
+function logout() {
+  if (isManagerMode) {
+    showRoleGate();
+    return;
+  }
+  driverProfile = null;
+  selectedDriverCar = null;
+  driversByCar = {};
+  try {
+    localStorage.removeItem(DRIVER_PROFILE_STORAGE_KEY);
+    localStorage.removeItem(DRIVER_CAR_STORAGE_KEY);
+  } catch {}
+  renderDriverSelection();
+  showRoleGate();
+  showMessage("تم تسجيل الخروج. سجّل تاني بنفس رقمك.");
+}
+
+document.querySelector("#driverRoleButton").addEventListener("click", () => {
+  if (driverProfile) {
+    startDriverSession();
+  } else {
+    showDriverRegistration();
+  }
+});
+
+document.querySelector("#managerRoleButton").addEventListener("click", showManagerPin);
+document.querySelector("#registrationBackButton").addEventListener("click", showRoleGate);
+document.querySelector("#managerPinBackButton").addEventListener("click", showRoleGate);
+document.querySelector("#logoutButton").addEventListener("click", logout);
+
+document.querySelector("#registrationForm").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const name = document.querySelector("#driverNameInput").value.trim();
+  const phone = document.querySelector("#driverPhoneInput").value.trim();
+  if (name.length < 3) {
+    showMessage("اكتب اسمك كامل.", true);
+    return;
+  }
+  const digits = normalizePhoneDigits(phone);
+  if (digits.length < 10 || digits.length > 15) {
+    showMessage("رقم التليفون مش صحيح. اكتبه بالأرقام.", true);
+    return;
+  }
+  driverProfile = { name, phone };
+  try {
+    localStorage.setItem(DRIVER_PROFILE_STORAGE_KEY, JSON.stringify(driverProfile));
+  } catch {}
+  await startDriverSession();
+});
+
+document.querySelector("#managerPinForm").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const entered = document.querySelector("#managerPinInput").value.trim();
+  if (entered !== MANAGER_PIN) {
+    document.querySelector("#managerPinInput").value = "";
+    showMessage("الرقم السري غلط. جرّب تاني.", true);
+    return;
+  }
+  document.querySelector("#managerPinInput").value = "";
+  await startManagerSession();
+});
+
 renderDriverSelection();
 renderCars();
+showRoleGate();
 
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {

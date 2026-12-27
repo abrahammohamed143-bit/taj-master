@@ -55,21 +55,38 @@ public class MainActivity extends Activity {
         webView.getSettings().setJavaScriptEnabled(true);
         webView.getSettings().setDomStorageEnabled(true);
         webView.getSettings().setMediaPlaybackRequiresUserGesture(false);
+        // الاتصال بالسيرفر (Firestore) من ملفات التطبيق المحلية
+        webView.getSettings().setAllowFileAccessFromFileURLs(true);
+        webView.getSettings().setAllowUniversalAccessFromFileURLs(true);
         webView.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-                return !request.getUrl().toString().startsWith(APP_ASSET_PREFIX);
+                return handleExternalUrl(request.getUrl().toString());
             }
 
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, String url) {
-                return !url.startsWith(APP_ASSET_PREFIX);
+                return handleExternalUrl(url);
             }
         });
         webView.setWebChromeClient(new WebChromeClient());
         webView.addJavascriptInterface(new AndroidBridge(), "TajMasterAndroid");
         setContentView(webView);
         webView.loadUrl("file:///android_asset/index.html");
+    }
+
+    private boolean handleExternalUrl(String url) {
+        if (url.startsWith(APP_ASSET_PREFIX)) {
+            return false;
+        }
+        if (url.startsWith("http://") || url.startsWith("https://")) {
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+            } catch (ActivityNotFoundException ignored) {
+                // مفيش تطبيق يقدر يفتح اللينك ده
+            }
+        }
+        return true;
     }
 
     private void runWithAudioPermission(String action) {

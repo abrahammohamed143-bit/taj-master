@@ -6,9 +6,9 @@
     <meta name="theme-color" content="#12372a" />
     <meta name="description" content="تاج ماستر لترتيب أرقام العربيات" />
     <title>تاج ماستر</title>
-    <link rel="icon" href="icon.svg?v=8" type="image/svg+xml" />
-    <link rel="manifest" href="manifest.webmanifest?v=8" />
-    <link rel="stylesheet" href="styles.css?v=8" />
+    <link rel="icon" href="icon.svg?v=9" type="image/svg+xml" />
+    <link rel="manifest" href="manifest.webmanifest?v=9" />
+    <link rel="stylesheet" href="styles.css?v=9" />
   </head>
   <body>
     <main class="app-shell">
@@ -19,6 +19,57 @@
         </div>
         <div class="range-badge" id="rangeBadge">330–406</div>
       </header>
+
+      <!-- اختيار نوع الدخول: مدير ولا سائق -->
+      <section id="roleGate" class="role-gate" aria-label="اختيار نوع الدخول">
+        <h2 class="role-gate-title">انت مين؟</h2>
+        <p class="role-gate-hint">اختار مدير ولا سائق عشان تدخل التطبيق.</p>
+        <div class="role-gate-actions">
+          <button id="driverRoleButton" class="primary-button role-button" type="button">سائق</button>
+          <button id="managerRoleButton" class="secondary-button role-button" type="button">مدير</button>
+        </div>
+      </section>
+
+      <!-- تسجيل السائق: مرة واحدة بس على الموبايل -->
+      <section id="driverRegistration" class="registration" aria-label="تسجيل السائق" hidden>
+        <h2>تسجيل السائق</h2>
+        <p class="registration-hint">اكتب اسمك ورقم تليفونك مرة واحدة، وهتفضل مسجل على الموبايل ده.</p>
+        <form id="registrationForm" class="registration-form">
+          <label for="driverNameInput">الاسم</label>
+          <input id="driverNameInput" type="text" autocomplete="name" placeholder="اكتب اسمك" required />
+          <label for="driverPhoneInput">رقم التليفون</label>
+          <input id="driverPhoneInput" type="tel" inputmode="tel" autocomplete="tel" placeholder="01xxxxxxxxx" required />
+          <div class="registration-actions">
+            <button id="registerButton" class="primary-button" type="submit">تسجيل</button>
+            <button id="registrationBackButton" class="secondary-button" type="button">رجوع</button>
+          </div>
+        </form>
+      </section>
+
+      <!-- دخول المدير برقم سري -->
+      <section id="managerPin" class="manager-pin" aria-label="دخول المدير" hidden>
+        <h2>دخول المدير</h2>
+        <p class="registration-hint">اكتب رقم المدير السري.</p>
+        <form id="managerPinForm" class="registration-form">
+          <label for="managerPinInput">الرقم السري</label>
+          <input id="managerPinInput" type="tel" inputmode="numeric" autocomplete="off" placeholder="••••" required />
+          <div class="registration-actions">
+            <button id="managerPinButton" class="primary-button" type="submit">دخول</button>
+            <button id="managerPinBackButton" class="secondary-button" type="button">رجوع</button>
+          </div>
+        </form>
+      </section>
+
+      <div id="appContent" hidden>
+        <div id="sessionBar" class="session-bar" hidden>
+          <span id="sessionLabel"></span>
+          <button id="logoutButton" class="secondary-button session-button" type="button">خروج</button>
+        </div>
+
+        <section id="managerDrivers" class="manager-drivers" hidden aria-label="السائقين المسجلين">
+          <h2>السائقين المسجلين على العربيات</h2>
+          <div id="managerDriverList" class="manager-driver-list"></div>
+        </section>
 
       <nav class="category-tabs" aria-label="أنواع المعدات">
         <button id="carsTab" class="category-tab active" type="button" data-category="cars">العربيات</button>
@@ -87,6 +138,15 @@
           <button id="selectDriverCarButton" class="primary-button" type="button">اختار العربية دي</button>
         </section>
 
+        <section id="carDriverSection" class="assignment-section car-driver-section" hidden>
+          <div>
+            <span class="assignment-label">السائق المسجل على العربية</span>
+            <p id="carDriverName" class="assignment-status"></p>
+            <p id="carDriverPhone" class="assignment-status driver-phone"></p>
+          </div>
+          <a id="carDriverWhatsApp" class="primary-button whatsapp-button" href="#" target="_blank" rel="noopener">واتساب</a>
+        </section>
+
         <div id="notesList" class="notes-list" aria-live="polite"></div>
 
         <form id="noteForm" class="note-form">
@@ -99,9 +159,12 @@
           </div>
         </form>
       </section>
+      </div>
+
       <p id="appMessage" class="app-message" role="status" aria-live="polite"></p>
     </main>
 
-    <script src="app.js?v=8"></script>
+    <script type="module" src="cloud.js?v=9"></script>
+    <script src="app.js?v=9"></script>
   </body>
 </html>

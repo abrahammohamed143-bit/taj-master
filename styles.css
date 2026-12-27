@@ -541,3 +541,172 @@ button:disabled {
     grid-template-columns: repeat(2, 1fr);
   }
 }
+
+/* ===== أدوار التطبيق: سائق / مدير ===== */
+
+.role-gate,
+.registration,
+.manager-pin {
+  margin-top: 16px;
+  padding: 20px;
+  border-radius: 20px;
+  background: #fff;
+  box-shadow: 0 10px 24px rgba(18, 55, 42, 0.1);
+}
+
+.role-gate-title,
+.registration h2,
+.manager-pin h2 {
+  margin: 0 0 6px;
+  font-size: 1.3rem;
+  color: #12372a;
+}
+
+.role-gate-hint,
+.registration-hint {
+  margin: 0 0 14px;
+  color: #5b7268;
+  font-size: 0.92rem;
+}
+
+.role-gate-actions,
+.registration-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.role-button {
+  min-height: 54px;
+  border-radius: 16px;
+  font-size: 1.05rem;
+  grid-column: auto;
+}
+
+.registration-form {
+  display: grid;
+  gap: 8px;
+}
+
+.registration-form label {
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: #315246;
+}
+
+.registration-form input {
+  min-height: 46px;
+  padding: 8px 12px;
+  border: 1px solid #d5e0d8;
+  border-radius: 12px;
+  font: inherit;
+  background: #f7faf8;
+}
+
+.registration-actions {
+  margin-top: 8px;
+}
+
+.registration-actions .primary-button,
+.registration-actions .secondary-button {
+  grid-column: auto;
+  min-height: 46px;
+  border-radius: 12px;
+}
+
+.session-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 12px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: #12372a;
+  color: #fff;
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.session-button {
+  min-height: 34px;
+  border-radius: 10px;
+  background: #e7efe9;
+  color: #12372a;
+  font-size: 0.85rem;
+}
+
+.manager-drivers {
+  margin-top: 14px;
+  padding: 16px;
+  border-radius: 18px;
+  background: #fff;
+  box-shadow: 0 10px 24px rgba(18, 55, 42, 0.08);
+}
+
+.manager-drivers h2 {
+  margin: 0 0 10px;
+  font-size: 1.05rem;
+  color: #12372a;
+}
+
+.manager-driver-list {
+  display: grid;
+  gap: 8px;
+}
+
+.manager-driver-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: #f4f8f5;
+}
+
+.manager-driver-details {
+  display: grid;
+  gap: 2px;
+  font-size: 0.9rem;
+  color: #315246;
+}
+
+.manager-driver-details strong {
+  color: #12372a;
+}
+
+.driver-phone {
+  direction: ltr;
+  text-align: right;
+  font-weight: 700;
+  color: #12372a;
+}
+
+.whatsapp-button {
+  grid-column: auto;
+  min-width: 92px;
+  min-height: 42px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 12px;
+  background: #128c4a;
+  color: #fff;
+  font-weight: 800;
+  text-decoration: none;
+}
+
+.driver-badge {
+  background: #128c4a;
+  color: #fff;
+}
+
+.car-driver-section {
+  align-items: center;
+}
+
+.car-driver-section .assignment-status {
+  margin: 2px 0;
+}
+

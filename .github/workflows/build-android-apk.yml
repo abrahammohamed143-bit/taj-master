@@ -39,7 +39,7 @@ jobs:
         run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
 
       - name: Sync web app assets into Android
-        run: cp app.js index.html styles.css manifest.webmanifest sw.js icon.svg android/app/src/main/assets/
+        run: cp app.js cloud.js index.html styles.css manifest.webmanifest sw.js icon.svg android/app/src/main/assets/
 
       - name: Build APK
         working-directory: android
