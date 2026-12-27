@@ -6,9 +6,9 @@
     <meta name="theme-color" content="#12372a" />
     <meta name="description" content="تاج ماستر لترتيب أرقام العربيات" />
     <title>تاج ماستر</title>
-    <link rel="icon" href="icon.svg?v=5" type="image/svg+xml" />
-    <link rel="manifest" href="manifest.webmanifest?v=5" />
-    <link rel="stylesheet" href="styles.css?v=5" />
+    <link rel="icon" href="icon.svg?v=6" type="image/svg+xml" />
+    <link rel="manifest" href="manifest.webmanifest?v=6" />
+    <link rel="stylesheet" href="styles.css?v=6" />
   </head>
   <body>
     <main class="app-shell">
@@ -34,6 +34,14 @@
           <span>المطابق</span>
           <strong id="visibleCount">77</strong>
         </div>
+      </section>
+
+      <section id="driverSelection" class="driver-selection" aria-label="اختيار العربية للسائق">
+        <div>
+          <span>العربية التي تركبها</span>
+          <strong id="selectedDriverCar">لم يتم الاختيار</strong>
+        </div>
+        <button id="changeDriverCarButton" class="secondary-button" type="button">تغيير</button>
       </section>
 
       <section class="controls">
@@ -70,6 +78,14 @@
           <div id="assignedNumbers" class="assigned-numbers"></div>
         </section>
 
+        <section id="driverAssignmentSection" class="assignment-section driver-assignment-section" hidden>
+          <div>
+            <span class="assignment-label">اختيار العربية للسائق</span>
+            <p id="driverAssignmentStatus" class="assignment-status"></p>
+          </div>
+          <button id="selectDriverCarButton" class="primary-button" type="button">اختار العربية دي</button>
+        </section>
+
         <div id="notesList" class="notes-list" aria-live="polite"></div>
 
         <form id="noteForm" class="note-form">
@@ -85,6 +101,6 @@
       <p id="appMessage" class="app-message" role="status" aria-live="polite"></p>
     </main>
 
-    <script src="app.js?v=5"></script>
+    <script src="app.js?v=6"></script>
   </body>
 </html>
