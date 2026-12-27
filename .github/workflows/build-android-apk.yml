@@ -39,7 +39,13 @@ jobs:
         run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
 
       - name: Sync web app assets into Android
-        run: cp app.js cloud.js index.html styles.css manifest.webmanifest sw.js icon.svg android/app/src/main/assets/
+        run: |
+          cp app.js cloud.js index.html styles.css manifest.webmanifest sw.js icon.svg android/app/src/main/assets/
+          # رقم البناء بيتكتب جوّه app.js اللي راكب في الـ APK، عشان التطبيق يعرف نسخته
+          # ويقارنها بآخر نسخة منشورة ويقول للمستخدم إن فيه تحديث.
+          sed -i "s/__ANDROID_BUILD_NUMBER__/${GITHUB_RUN_NUMBER}/" android/app/src/main/assets/app.js
+          grep -q "ANDROID_BUILD_NUMBER = \"${GITHUB_RUN_NUMBER}\"" android/app/src/main/assets/app.js \
+            || { echo "build number stamp failed"; exit 1; }
 
       - name: Build APK
         working-directory: android

@@ -1,13 +1,13 @@
-const CACHE_NAME = "taj-master-v11";
+const CACHE_NAME = "taj-master-v12";
 const ASSETS = [
-  "./?v=11",
+  "./?v=12",
   "./",
   "./index.html",
-  "./styles.css?v=11",
-  "./app.js?v=11",
-  "./cloud.js?v=11",
-  "./manifest.webmanifest?v=11",
-  "./icon.svg?v=11",
+  "./styles.css?v=12",
+  "./app.js?v=12",
+  "./cloud.js?v=12",
+  "./manifest.webmanifest?v=12",
+  "./icon.svg?v=12",
   "./sw.js"
 ];
 
@@ -26,6 +26,13 @@ self.addEventListener("activate", (event) => {
     ),
     self.clients.claim()
   ]));
+});
+
+// لو الصفحة طلبت تفعيل النسخة الجديدة على طول (زرار التحديث في الإشعار)
+self.addEventListener("message", (event) => {
+  if (event.data && event.data.type === "SKIP_WAITING") {
+    self.skipWaiting();
+  }
 });
 
 self.addEventListener("fetch", (event) => {

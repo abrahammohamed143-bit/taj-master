@@ -1537,8 +1537,198 @@ renderDriverSelection();
 renderCars();
 showRoleGate();
 
-if ("serviceWorker" in navigator) {
-  window.addEventListener("load", () => {
-    navigator.serviceWorker.register("./sw.js").catch(() => {});
+// ===== إشعار النسخة الجديدة =====
+// رقم البناء ده بيتحط جوّه نسخة الـ APK وقت البناء (شوف .github/workflows/build-android-apk.yml).
+// في نسخة الويب بيفضل زي ما هو، وعلى كده بنعرف إحنا في متصفح ولا في تطبيق أندرويد.
+const ANDROID_BUILD_NUMBER = "__ANDROID_BUILD_NUMBER__";
+// نسخة الملفات اللي شغالة دلوقتي. لازم تتغير مع CACHE_NAME في sw.js ومع ?v= في index.html.
+const APP_VERSION = "12";
+const UPDATE_DISMISSED_STORAGE_KEY = "tajMasterUpdateDismissedV1";
+const LATEST_RELEASE_API_URL =
+  "https://api.github.com/repos/abrahammohamed143-bit/taj-master/releases/latest";
+const LATEST_RELEASE_PAGE_URL =
+  "https://github.com/abrahammohamed143-bit/taj-master/releases/latest";
+
+const updateBanner = document.querySelector("#updateBanner");
+const updateBannerText = document.querySelector("#updateBannerText");
+const updateBannerButton = document.querySelector("#updateBannerButton");
+const updateBannerClose = document.querySelector("#updateBannerClose");
+
+function readStoredValue(key) {
+  try {
+    return localStorage.getItem(key) || "";
+  } catch {
+    return "";
+  }
+}
+
+function writeStoredValue(key, value) {
+  try {
+    localStorage.setItem(key, value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function isAndroidApp() {
+  return /^\d+$/.test(ANDROID_BUILD_NUMBER);
+}
+
+// بيعرض شريط صغير تحت. لو المستخدم قفله قبل كده لنفس النسخة مش بيرجع تاني.
+function showUpdateBanner(message, buttonLabel, onPress, versionKey) {
+  if (!updateBanner || !updateBannerText || !updateBannerButton || !updateBannerClose) {
+    return;
+  }
+  if (readStoredValue(UPDATE_DISMISSED_STORAGE_KEY) === versionKey) {
+    return;
+  }
+  updateBannerText.textContent = message;
+  updateBannerButton.textContent = buttonLabel;
+  updateBannerButton.onclick = onPress;
+  updateBannerClose.onclick = () => {
+    writeStoredValue(UPDATE_DISMISSED_STORAGE_KEY, versionKey);
+    updateBanner.hidden = true;
+  };
+  updateBanner.hidden = false;
+}
+
+function openLatestReleasePage() {
+  const link = document.createElement("a");
+  link.href = LATEST_RELEASE_PAGE_URL;
+  link.rel = "noopener";
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+}
+
+// نسخة الويب: بنقارن رقم النسخة اللي شغالة بنسخة الـ service worker اللي على السيرفر
+// (نفس رقم CACHE_NAME اللي بيتغير مع كل تحديث). لو فيه أحدث بنعرض الإشعار.
+function watchWebUpdates() {
+  if (!("serviceWorker" in navigator)) {
+    return;
+  }
+
+  const hadController = Boolean(navigator.serviceWorker.controller);
+  let registration = null;
+  let announced = false;
+
+  const applyWebUpdate = () => {
+    let reloaded = false;
+    const reload = () => {
+      if (reloaded) {
+        return;
+      }
+      reloaded = true;
+      window.location.reload();
+    };
+    navigator.serviceWorker.addEventListener("controllerchange", reload, { once: true });
+    if (registration && registration.waiting) {
+      registration.waiting.postMessage({ type: "SKIP_WAITING" });
+      window.setTimeout(reload, 1500);
+      return;
+    }
+    reload();
+  };
+
+  const announce = () => {
+    if (announced) {
+      return;
+    }
+    // بنجيب نسخة sw.js من الشبكة (مش من الكاش) عشان نعرف آخر نسخة نزلت.
+    fetch("./sw.js?ts=" + Date.now(), { cache: "no-store" })
+      .then((response) => (response.ok ? response.text() : ""))
+      .then((text) => {
+        const match = /CACHE_NAME\s*=\s*"taj-master-v(\d+)"/.exec(text);
+        const latestVersion = match ? Number(match[1]) : 0;
+        if (!latestVersion || latestVersion <= Number(APP_VERSION)) {
+          return;
+        }
+        announced = true;
+        showUpdateBanner(
+          "فيه نسخة جديدة من تاج ماستر جاهزة. اضغط تحديث عشان تشتغل عليها.",
+          "تحديث",
+          applyWebUpdate,
+          "web:" + latestVersion
+        );
+      })
+      .catch(() => {});
+  };
+
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (hadController) {
+      announce();
+    }
   });
+
+  window.addEventListener("load", () => {
+    navigator.serviceWorker
+      .register("./sw.js")
+      .then((registered) => {
+        registration = registered;
+        registered.addEventListener("updatefound", () => {
+          const installing = registered.installing;
+          if (!installing) {
+            return;
+          }
+          installing.addEventListener("statechange", () => {
+            if (installing.state === "installed") {
+              announce();
+            }
+          });
+        });
+        announce();
+      })
+      .catch(() => {});
+  });
+}
+
+// تطبيق أندرويد: التطبيق مش بيحدّث نفسه، فبنقارن رقم بنائه بآخر نسخة منشورة على GitHub.
+// لو مفيش نت أو الـ API رجّع خطأ، مفيش إشعار ومفيش رسالة خطأ.
+function checkAndroidRelease() {
+  const ownBuild = Number(ANDROID_BUILD_NUMBER);
+  const options = { cache: "no-store" };
+  let timeoutId = null;
+  if (typeof AbortController === "function") {
+    const controller = new AbortController();
+    options.signal = controller.signal;
+    timeoutId = window.setTimeout(() => controller.abort(), 8000);
+  }
+  const clearTimer = () => {
+    if (timeoutId) {
+      window.clearTimeout(timeoutId);
+      timeoutId = null;
+    }
+  };
+  fetch(LATEST_RELEASE_API_URL, options)
+    .then((response) => {
+      clearTimer();
+      return response.ok ? response.json() : null;
+    })
+    .then((release) => {
+      const tag = release && release.tag_name ? String(release.tag_name) : "";
+      const match = /apk-build-(\d+)/.exec(tag);
+      if (!match) {
+        return;
+      }
+      const latestBuild = Number(match[1]);
+      if (!Number.isFinite(latestBuild) || latestBuild <= ownBuild) {
+        return;
+      }
+      showUpdateBanner(
+        "نزلت نسخة جديدة من تطبيق تاج ماستر. نزّلها عشان يوصلك آخر تحديث.",
+        "تحميل النسخة الجديدة",
+        openLatestReleasePage,
+        "android:" + latestBuild
+      );
+    })
+    .catch(() => {
+      clearTimer();
+    });
+}
+
+if (isAndroidApp()) {
+  window.addEventListener("load", checkAndroidRelease);
+} else {
+  watchWebUpdates();
 }
