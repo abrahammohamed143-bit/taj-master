@@ -1,0 +1,64 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // كل عربية مستند واحد اسمه رقم العربية، واللي ماسكها مكتوب جواه.
+    // الإنشاء بيتقبل بس لو المستند مش موجود (المعاملة في التطبيق بتضمن ده)،
+    // والتعديل مسموح بس لو رقم التليفون ما اتغيرش، يعني مش سائق تاني بياخدها.
+    // كل ده للأجهزة اللي عاملة تسجيل دخول للتطبيق بس (تسجيل مجهول)،
+    // عشان مفيش حد يقدر يقرأ أو يكتب من غير تسجيل.
+    match /cars/{carNumber} {
+      allow read: if request.auth != null;
+      allow create: if request.auth != null
+        && request.resource.data.keys().hasOnly(['name', 'phone', 'waPhone', 'updatedAt'])
+        && request.resource.data.name is string
+        && request.resource.data.name.size() <= 60
+        && request.resource.data.phone is string
+        && request.resource.data.phone.size() <= 20
+        && request.resource.data.waPhone is string
+        && request.resource.data.waPhone.size() <= 20;
+      allow update: if request.auth != null
+        && request.resource.data.keys().hasOnly(['name', 'phone', 'waPhone', 'updatedAt'])
+        && request.resource.data.phone == resource.data.phone
+        && request.resource.data.name is string
+        && request.resource.data.name.size() <= 60
+        && request.resource.data.phone is string
+        && request.resource.data.phone.size() <= 20
+        && request.resource.data.waPhone is string
+        && request.resource.data.waPhone.size() <= 20;
+      // التفريغ: السائق بيفك عربيته لما يسجل خروج أو ياخد عربية تانية.
+      // القواعد مش قادرة تعرف مين صاحب العربية، لأن تسجيل الدخول مجهول
+      // ومربوطش برقم تليفون، فالمسح مسموح لأي جهاز مسجل دخول بس.
+      allow delete: if request.auth != null;
+    }
+    match /managers/{managerId} {
+      allow read: if request.auth != null;
+      allow create, update: if request.auth != null
+        && request.resource.data.keys().hasOnly(['name', 'phone', 'waPhone', 'updatedAt'])
+        && request.resource.data.name is string
+        && request.resource.data.name.size() <= 60
+        && request.resource.data.phone is string
+        && request.resource.data.phone.size() <= 20
+        && request.resource.data.waPhone is string
+        && request.resource.data.waPhone.size() <= 20;
+      allow delete: if false;
+    }
+    // مجموعة السائقين القديمة، مقفولة على الكتابة من التطبيق الجديد.
+    match /drivers/{driverId} {
+      allow read: if request.auth != null;
+      allow create, update: if request.auth != null
+        && request.resource.data.keys().hasOnly(['name', 'phone', 'waPhone', 'car', 'updatedAt'])
+        && request.resource.data.name is string
+        && request.resource.data.name.size() <= 60
+        && request.resource.data.phone is string
+        && request.resource.data.phone.size() <= 20
+        && request.resource.data.waPhone is string
+        && request.resource.data.waPhone.size() <= 20
+        && request.resource.data.car is string
+        && request.resource.data.car.size() <= 8;
+      allow delete: if false;
+    }
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

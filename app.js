@@ -282,6 +282,17 @@ function showMessage(message, isError = false) {
   appMessage.classList.toggle("error", isError);
 }
 
+// لو تسجيل الدخول للسيرفر فشل: مفيش حجز ولا حفظ بيتم، والمستخدم لازم يعرف ده صريح.
+const CLOUD_AUTH_FAILED_MESSAGE = "تعذر تسجيل الدخول للسيرفر، فمفيش حجز ولا حفظ للبيانات دلوقتي. اقفل التطبيق وافتحه تاني، ولو المشكلة كملت جرّب بعد شوية.";
+
+function isCloudAuthFailure(result) {
+  return !!(result && result.error === "auth");
+}
+
+window.addEventListener("taj-cloud-auth-error", () => {
+  showMessage(CLOUD_AUTH_FAILED_MESSAGE, true);
+});
+
 function addNote(note, carNumber = selectedCar) {
   if (carNumber === null) {
     showMessage("اختار رقم العربية الأول.", true);
@@ -1172,7 +1183,12 @@ async function saveManagerToCloud(previousPhone, quiet = false) {
     return true;
   }
   if (!quiet) {
-    showMessage("اتحفظت بياناتك على الموبايل بس، والسيرفر مرحبش البيانات. جرّب تاني.", true);
+    showMessage(
+      isCloudAuthFailure(result)
+        ? CLOUD_AUTH_FAILED_MESSAGE
+        : "اتحفظت بياناتك على الموبايل بس، والسيرفر مرحبش البيانات. جرّب تاني.",
+      true
+    );
   }
   return false;
 }
@@ -1266,7 +1282,9 @@ async function claimDriverCar(carNumber) {
 
   if (!result || !result.ok) {
     await loadCarClaimsFromCloud();
-    if (result && result.taken) {
+    if (isCloudAuthFailure(result)) {
+      showMessage(CLOUD_AUTH_FAILED_MESSAGE, true);
+    } else if (result && result.taken) {
       const name = result.holder && result.holder.name ? result.holder.name : "سائق تاني";
       showMessage("العربية " + carNumber + " محجوزة على " + name + ". اختار عربية تانية.", true);
     } else {
@@ -1542,7 +1560,7 @@ showRoleGate();
 // في نسخة الويب بيفضل زي ما هو، وعلى كده بنعرف إحنا في متصفح ولا في تطبيق أندرويد.
 const ANDROID_BUILD_NUMBER = "__ANDROID_BUILD_NUMBER__";
 // نسخة الملفات اللي شغالة دلوقتي. لازم تتغير مع CACHE_NAME في sw.js ومع ?v= في index.html.
-const APP_VERSION = "12";
+const APP_VERSION = "13";
 const UPDATE_DISMISSED_STORAGE_KEY = "tajMasterUpdateDismissedV1";
 const LATEST_RELEASE_API_URL =
   "https://api.github.com/repos/abrahammohamed143-bit/taj-master/releases/latest";

@@ -1,6 +1,7 @@
 // جسر Firebase (Firestore) لتطبيق تاج ماستر.
 // إعدادات الويب هنا عامة بطبيعتها، والحماية كلها في قواعد Firestore.
 import { initializeApp } from "https://www.gstatic.com/firebasejs/12.5.0/firebase-app.js";
+import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/12.5.0/firebase-auth.js";
 import {
   collection,
   doc,
@@ -26,15 +27,58 @@ const firebaseConfig = {
 const CARS_COLLECTION = "cars";
 const MANAGERS_COLLECTION = "managers";
 
+let appInstance = null;
 let databasePromise = null;
+let authPromise = null;
+
+function getApp() {
+  if (!appInstance) {
+    appInstance = initializeApp(firebaseConfig);
+  }
+  return appInstance;
+}
 
 function getDatabase() {
   if (!databasePromise) {
-    databasePromise = Promise.resolve().then(() =>
-      getFirestore(initializeApp(firebaseConfig))
-    );
+    databasePromise = Promise.resolve().then(() => getFirestore(getApp()));
   }
   return databasePromise;
+}
+
+// قواعد Firestore بترفض أي طلب من غير مستخدم مسجل دخول، فبنعمل تسجيل دخول
+// مجهول مرة واحدة، وكل دالة تحت بتستنى التسجيل ده قبل أي قراءة أو كتابة.
+// لو التسجيل فشل، بنرمي خطأ كوده "auth" وبنبلغ الصفحة تعرض رسالة واضحة.
+function authFailure(error) {
+  authPromise = null;
+  const wrapped = new Error("auth");
+  wrapped.code = "auth";
+  wrapped.cause = error;
+  if (typeof window !== "undefined" && typeof window.dispatchEvent === "function") {
+    window.dispatchEvent(new CustomEvent("taj-cloud-auth-error"));
+  }
+  return wrapped;
+}
+
+function isAuthError(error) {
+  const code = String((error && error.code) || "");
+  return code === "auth" || code.indexOf("auth/") === 0;
+}
+
+function ensureSignedIn() {
+  if (!authPromise) {
+    authPromise = Promise.resolve()
+      .then(() => {
+        const auth = getAuth(getApp());
+        if (auth.currentUser) {
+          return auth.currentUser;
+        }
+        return signInAnonymously(auth).then((credential) => credential.user);
+      })
+      .catch((error) => {
+        throw authFailure(error);
+      });
+  }
+  return authPromise;
 }
 
 function normalizePhoneDigits(value) {
@@ -76,6 +120,7 @@ async function claimCar(profile) {
     return { ok: false, error: "missing car" };
   }
   try {
+    await ensureSignedIn();
     const database = await getDatabase();
     const reference = doc(database, CARS_COLLECTION, carNumber);
     return await runTransaction(database, async (transaction) => {
@@ -97,6 +142,9 @@ async function claimCar(profile) {
       return { ok: true };
     });
   } catch (error) {
+    if (isAuthError(error)) {
+      return { ok: false, error: "auth" };
+    }
     return { ok: false, error: String((error && error.message) || error) };
   }
 }
@@ -108,6 +156,7 @@ async function releaseCar(carNumber, phone) {
     return { ok: false, error: "missing car" };
   }
   try {
+    await ensureSignedIn();
     const database = await getDatabase();
     const reference = doc(database, CARS_COLLECTION, number);
     return await runTransaction(database, async (transaction) => {
@@ -123,11 +172,15 @@ async function releaseCar(carNumber, phone) {
       return { ok: true, released: true };
     });
   } catch (error) {
+    if (isAuthError(error)) {
+      return { ok: false, error: "auth" };
+    }
     return { ok: false, error: String((error && error.message) || error) };
   }
 }
 
 async function listCars() {
+  await ensureSignedIn();
   const database = await getDatabase();
   const snapshot = await getDocs(collection(database, CARS_COLLECTION));
   return snapshot.docs.map((item) =>
@@ -143,6 +196,7 @@ async function getCarForPhone(phone) {
 
 async function saveManager(profile) {
   try {
+    await ensureSignedIn();
     const database = await getDatabase();
     const key = driverKey(profile.phone);
     const previousKey = profile.previousPhone ? driverKey(profile.previousPhone) : "";
@@ -163,11 +217,15 @@ async function saveManager(profile) {
     }
     return { ok: true };
   } catch (error) {
+    if (isAuthError(error)) {
+      return { ok: false, error: "auth" };
+    }
     return { ok: false, error: String((error && error.message) || error) };
   }
 }
 
 async function getManager(phone) {
+  await ensureSignedIn();
   const database = await getDatabase();
   const snapshot = await getDoc(doc(database, MANAGERS_COLLECTION, driverKey(phone)));
   if (!snapshot.exists()) {
@@ -177,6 +235,7 @@ async function getManager(phone) {
 }
 
 async function listManagers() {
+  await ensureSignedIn();
   const database = await getDatabase();
   const snapshot = await getDocs(collection(database, MANAGERS_COLLECTION));
   return snapshot.docs
@@ -194,6 +253,7 @@ window.TajMasterCloud = {
   listManagers,
   toWhatsAppNumber,
   driverKey,
-  projectId: firebaseConfig.projectId
+  projectId: firebaseConfig.projectId,
+  ensureSignedIn
 };
 window.dispatchEvent(new Event("taj-cloud-ready"));
