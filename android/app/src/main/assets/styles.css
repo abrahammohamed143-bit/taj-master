@@ -338,6 +338,12 @@ h1 {
   border-radius: 12px;
 }
 
+.assignment-legend {
+  color: #a34036;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
 .assigned-numbers {
   display: flex;
   flex-wrap: wrap;

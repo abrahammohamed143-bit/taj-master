@@ -305,6 +305,12 @@ function getCraneAssignments(craneNumber) {
   return Array.isArray(assigned) ? assigned : [];
 }
 
+function findOtherCraneAssignment(number, currentCraneNumber) {
+  return CATEGORY_DATA.cranes.numbers.find((craneNumber) =>
+    craneNumber !== currentCraneNumber && getCraneAssignments(craneNumber).includes(number)
+  ) || null;
+}
+
 function saveCraneAssignments() {
   try {
     localStorage.setItem(CRANE_ASSIGNMENTS_STORAGE_KEY, JSON.stringify(craneAssignments));
@@ -332,9 +338,12 @@ function renderAssignmentSection() {
 
   CATEGORY_DATA.cars.numbers.forEach((number) => {
     const option = document.createElement("option");
+    const assignedToOtherCrane = findOtherCraneAssignment(number, selectedCar);
     option.value = number;
-    option.textContent = number;
-    option.disabled = assigned.includes(number);
+    option.textContent = assignedToOtherCrane
+      ? `${number} 🔴 مربوط بالكرين ${assignedToOtherCrane}`
+      : number;
+    option.disabled = assigned.includes(number) || assignedToOtherCrane !== null;
     select.append(option);
   });
 
@@ -608,6 +617,12 @@ document.querySelector("#assignNumberButton").addEventListener("click", () => {
   const assigned = getCraneAssignments(selectedCar);
   if (assigned.includes(number)) {
     showMessage("الرقم " + number + " مربوط بالكرين بالفعل.", true);
+    return;
+  }
+  const assignedToOtherCrane = findOtherCraneAssignment(number, selectedCar);
+  if (assignedToOtherCrane !== null) {
+    showMessage("الرقم " + number + " مربوط بالكرين " + assignedToOtherCrane + " بالفعل.", true);
+    renderAssignmentSection();
     return;
   }
 

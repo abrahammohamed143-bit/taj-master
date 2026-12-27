@@ -4,7 +4,7 @@
   "description": "تطبيق ترتيب أرقام العربيات من 330 إلى 406",
   "lang": "ar",
   "dir": "rtl",
-  "start_url": "./?v=6",
+  "start_url": "./?v=7",
   "scope": "./",
   "display": "standalone",
   "background_color": "#edf1ec",
