@@ -89,6 +89,7 @@ let driverProfile = null;
 let managerProfile = null;
 let isManagerMode = false;
 let driversByCar = {};
+let carClaims = {};
 let managerRegistrationReturn = "gate";
 
 try {
@@ -140,8 +141,35 @@ function saveSelectedDriverCar(carNumber) {
   }
   renderDriverSelection();
   renderCars(searchInput.value);
-  syncDriverAssignment(carNumber);
+  renderDriverAssignmentSection();
   return true;
+}
+
+function clearSelectedDriverCar() {
+  selectedDriverCar = null;
+  try {
+    localStorage.removeItem(DRIVER_CAR_STORAGE_KEY);
+  } catch {}
+  renderDriverSelection();
+  renderCars(searchInput.value);
+  renderDriverAssignmentSection();
+}
+
+function carHolder(carNumber) {
+  return carClaims[String(carNumber)] || null;
+}
+
+function isCarTakenByOther(carNumber) {
+  const holder = carHolder(carNumber);
+  if (!holder) {
+    return false;
+  }
+  return !driverProfile || String(holder.phone || "") !== String(driverProfile.phone || "");
+}
+
+function holderName(carNumber) {
+  const holder = carHolder(carNumber);
+  return holder && holder.name ? holder.name : "";
 }
 
 function renderDriverSelection() {
@@ -170,13 +198,23 @@ function renderDriverAssignmentSection() {
     status.textContent = "هذه هي العربية التي تركبها حاليًا.";
     button.textContent = "العربية المختارة";
     button.disabled = true;
-  } else {
-    status.textContent = selectedDriverCar
-      ? "العربية المختارة حاليًا: " + selectedDriverCar
-      : "اختر العربية التي تركبها.";
-    button.textContent = "اختار العربية دي";
-    button.disabled = false;
+    return;
   }
+
+  if (isCarTakenByOther(selectedCar)) {
+    const name = holderName(selectedCar);
+    status.textContent =
+      "العربية دي محجوزة على سائق تاني" + (name ? ": " + name : "") + ".";
+    button.textContent = "العربية محجوزة";
+    button.disabled = true;
+    return;
+  }
+
+  status.textContent = selectedDriverCar
+    ? "العربية المختارة حاليًا: " + selectedDriverCar
+    : "اختر العربية التي تركبها.";
+  button.textContent = "اختار العربية دي";
+  button.disabled = false;
 }
 
 function getCarNotes(carNumber) {
@@ -735,6 +773,13 @@ function renderCars(query = "") {
       driverBadge.textContent = driversByCar[String(number)].name;
       card.append(driverBadge);
     }
+    if (!isManagerMode && selectedCategory === "cars" && isCarTakenByOther(number)) {
+      const takenBadge = document.createElement("span");
+      takenBadge.className = "note-count taken-badge";
+      takenBadge.textContent = "محجوزة";
+      card.append(takenBadge);
+      card.classList.add("taken-car");
+    }
     if (selectedCategory === "cranes") {
       const assignedCount = getCraneAssignments(String(number)).length;
       if (assignedCount > 0) {
@@ -829,13 +874,19 @@ document.querySelector("#changeDriverCarButton").addEventListener("click", () =>
   showMessage("اختر العربية التي تركبها من القائمة.");
 });
 
-document.querySelector("#selectDriverCarButton").addEventListener("click", () => {
+document.querySelector("#selectDriverCarButton").addEventListener("click", async () => {
   if (selectedCategory !== "cars" || selectedCar === null) {
     return;
   }
-  if (saveSelectedDriverCar(selectedCar)) {
+  const button = document.querySelector("#selectDriverCarButton");
+  if (button.disabled) {
+    return;
+  }
+  button.disabled = true;
+  try {
+    await claimDriverCar(selectedCar);
+  } finally {
     renderDriverAssignmentSection();
-    showMessage("اتحفظت العربية " + selectedCar + " كعربيتك.");
   }
 });
 
@@ -1015,7 +1066,8 @@ async function startDriverSession() {
   renderDriverSelection();
   renderCars(searchInput.value);
   showMessage("أهلاً " + driverProfile.name + "، اختار العربية اللي بتركبها.");
-  await restoreDriverCarFromCloud();
+  const claimsReady = await loadCarClaimsFromCloud();
+  await restoreDriverCarFromCloud(claimsReady);
   await loadManagersFromCloud();
 }
 
@@ -1125,58 +1177,118 @@ async function saveManagerToCloud(previousPhone, quiet = false) {
   return false;
 }
 
-async function restoreDriverCarFromCloud() {
+async function loadCarClaimsFromCloud() {
   const cloud = await getCloud();
-  if (!cloud) {
-    showMessage("مفيش اتصال بالسيرفر دلوقتي. اختار عربيتك وهنحاول نحفظها تاني.", true);
-    return;
+  if (!cloud || typeof cloud.listCars !== "function") {
+    return false;
   }
   try {
-    const record = await cloud.getDriver(driverProfile.phone);
-    if (record && record.car && CATEGORY_DATA.cars.numbers.includes(String(record.car))) {
-      selectedDriverCar = String(record.car);
-      try {
-        localStorage.setItem(DRIVER_CAR_STORAGE_KEY, selectedDriverCar);
-      } catch {}
-      renderDriverSelection();
-      renderCars(searchInput.value);
-      showMessage("العربية المسجلة لك: " + selectedDriverCar);
-      return;
-    }
-    if (selectedDriverCar) {
-      await syncDriverAssignment(selectedDriverCar, true);
-    }
+    const records = await cloud.listCars();
+    carClaims = {};
+    records.forEach((record) => {
+      const carNumber = String(record.car || record.id || "").trim();
+      if (!carNumber) {
+        return;
+      }
+      carClaims[carNumber] = {
+        name: String(record.name || ""),
+        phone: String(record.phone || ""),
+        waPhone: record.waPhone || toWhatsAppNumber(record.phone)
+      };
+    });
+    renderCars(searchInput.value);
+    renderDriverAssignmentSection();
+    return true;
   } catch (error) {
-    showMessage("تعذر قراءة بياناتك من السيرفر. جرّب تاني بعد شوية.", true);
+    return false;
   }
 }
 
-async function syncDriverAssignment(carNumber, quiet = false) {
+async function restoreDriverCarFromCloud(claimsReady) {
+  if (!claimsReady) {
+    showMessage("مفيش اتصال بالسيرفر دلوقتي. اختار عربيتك وهنحاول نحفظها تاني.", true);
+    return;
+  }
+  const mine = Object.keys(carClaims).filter(
+    (carNumber) => String(carClaims[carNumber].phone) === String(driverProfile.phone)
+  );
+  if (mine.length === 0) {
+    if (selectedDriverCar) {
+      clearSelectedDriverCar();
+    }
+    return;
+  }
+  const carNumber =
+    selectedDriverCar && mine.includes(selectedDriverCar) ? selectedDriverCar : mine[0];
+  saveSelectedDriverCar(carNumber);
+  // لو رقمه مسجل على أكتر من عربية، بنسيب واحدة وبنفك الباقي.
+  if (mine.length > 1) {
+    const cloud = await getCloud();
+    if (cloud && typeof cloud.releaseCar === "function") {
+      for (const extra of mine) {
+        if (extra !== carNumber) {
+          await cloud.releaseCar(extra, driverProfile.phone);
+        }
+      }
+      await loadCarClaimsFromCloud();
+    }
+  }
+  showMessage("العربية المسجلة لك: " + carNumber);
+}
+
+async function claimDriverCar(carNumber) {
   if (!driverProfile) {
     return;
   }
   const cloud = await getCloud();
-  if (!cloud) {
-    if (!quiet) {
-      showMessage("اتحفظت العربية على الموبايل بس، مفيش اتصال بالسيرفر.", true);
-    }
+  if (!cloud || typeof cloud.claimCar !== "function") {
+    showMessage("مفيش اتصال بالسيرفر دلوقتي. جرّب تاني بعد شوية.", true);
     return;
   }
-  if (!quiet) {
-    showMessage("جاري حفظ العربية " + carNumber + " على السيرفر...");
+  if (isCarTakenByOther(carNumber)) {
+    showMessage(
+      "العربية " + carNumber + " محجوزة على سائق تاني" +
+        (holderName(carNumber) ? " (" + holderName(carNumber) + ")" : "") +
+        ". اختار عربية تانية.",
+      true
+    );
+    await loadCarClaimsFromCloud();
+    return;
   }
-  const result = await cloud.saveDriver({
+
+  const previousCar = selectedDriverCar && selectedDriverCar !== carNumber ? selectedDriverCar : null;
+  showMessage("جاري حجز العربية " + carNumber + " باسمك...");
+  const result = await cloud.claimCar({
     name: driverProfile.name,
     phone: driverProfile.phone,
     car: carNumber
   });
-  if (result && result.ok) {
-    if (!quiet) {
-      showMessage("اتحفظت العربية " + carNumber + " باسمك على السيرفر.");
+
+  if (!result || !result.ok) {
+    await loadCarClaimsFromCloud();
+    if (result && result.taken) {
+      const name = result.holder && result.holder.name ? result.holder.name : "سائق تاني";
+      showMessage("العربية " + carNumber + " محجوزة على " + name + ". اختار عربية تانية.", true);
+    } else {
+      showMessage("تعذر حجز العربية. جرّب تاني.", true);
     }
-  } else {
-    showMessage("اتحفظت على الموبايل بس، والسيرفر مرحبش البيانات. جرّب تاني.", true);
+    return;
   }
+
+  saveSelectedDriverCar(carNumber);
+  if (previousCar) {
+    const released = await cloud.releaseCar(previousCar, driverProfile.phone);
+    if (!released || !released.ok) {
+      showMessage(
+        "اتحجزت العربية " + carNumber + " باسمك، بس تعذر تفريغ العربية " + previousCar + ". جرّب تاني.",
+        true
+      );
+      await loadCarClaimsFromCloud();
+      return;
+    }
+  }
+  await loadCarClaimsFromCloud();
+  showMessage("اتحجزت العربية " + carNumber + " باسمك. مفيش سائق تاني يقدر ياخدها.");
 }
 
 async function startManagerSession() {
@@ -1203,8 +1315,8 @@ async function loadDriversFromCloud() {
   loading.textContent = "جاري تحميل السائقين...";
   container.append(loading);
 
-  const cloud = await getCloud();
-  if (!cloud) {
+  const ready = await loadCarClaimsFromCloud();
+  if (!ready) {
     container.replaceChildren();
     const error = document.createElement("p");
     error.className = "empty-state";
@@ -1213,30 +1325,10 @@ async function loadDriversFromCloud() {
     return;
   }
 
-  try {
-    const records = await cloud.listDrivers();
-    driversByCar = {};
-    records.forEach((record) => {
-      const carNumber = String(record.car || "").trim();
-      if (!carNumber) {
-        return;
-      }
-      driversByCar[carNumber] = {
-        name: String(record.name || ""),
-        phone: String(record.phone || ""),
-        waPhone: record.waPhone || toWhatsAppNumber(record.phone)
-      };
-    });
-    renderManagerDrivers();
-    renderCarDriverSection();
-    renderCars(searchInput.value);
-  } catch (error) {
-    container.replaceChildren();
-    const failed = document.createElement("p");
-    failed.className = "empty-state";
-    failed.textContent = "تعذر تحميل السائقين من السيرفر.";
-    container.append(failed);
-  }
+  driversByCar = Object.assign({}, carClaims);
+  renderManagerDrivers();
+  renderCarDriverSection();
+  renderCars(searchInput.value);
 }
 
 function buildWhatsAppLink(number) {
@@ -1312,21 +1404,34 @@ function renderCarDriverSection() {
   whatsapp.href = buildWhatsAppLink(driver.phone);
 }
 
-function logout() {
+async function logout() {
   if (isManagerMode) {
     showRoleGate();
     return;
   }
+  const releasedCar = selectedDriverCar;
+  const phone = driverProfile ? driverProfile.phone : "";
+  if (releasedCar && phone) {
+    const cloud = await getCloud();
+    if (cloud && typeof cloud.releaseCar === "function") {
+      const result = await cloud.releaseCar(releasedCar, phone);
+      if (!result || !result.ok) {
+        showMessage("تعذر تفريغ العربية " + releasedCar + " من السيرفر. جرّب تسجيل الخروج تاني.", true);
+        return;
+      }
+    }
+  }
   driverProfile = null;
   selectedDriverCar = null;
   driversByCar = {};
+  carClaims = {};
   try {
     localStorage.removeItem(DRIVER_PROFILE_STORAGE_KEY);
     localStorage.removeItem(DRIVER_CAR_STORAGE_KEY);
   } catch {}
   renderDriverSelection();
   showRoleGate();
-  showMessage("تم تسجيل الخروج. سجّل تاني بنفس رقمك.");
+  showMessage("تم تسجيل الخروج. العربية " + (releasedCar ? releasedCar + " اتفضت. " : "") + "سجّل تاني بنفس رقمك.");
 }
 
 document.querySelector("#driverRoleButton").addEventListener("click", () => {

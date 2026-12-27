@@ -1,13 +1,13 @@
-const CACHE_NAME = "taj-master-v10";
+const CACHE_NAME = "taj-master-v11";
 const ASSETS = [
-  "./?v=10",
+  "./?v=11",
   "./",
   "./index.html",
-  "./styles.css?v=10",
-  "./app.js?v=10",
-  "./cloud.js?v=10",
-  "./manifest.webmanifest?v=10",
-  "./icon.svg?v=10",
+  "./styles.css?v=11",
+  "./app.js?v=11",
+  "./cloud.js?v=11",
+  "./manifest.webmanifest?v=11",
+  "./icon.svg?v=11",
   "./sw.js"
 ];
 

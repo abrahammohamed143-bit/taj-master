@@ -737,3 +737,16 @@ button:disabled {
   min-height: 40px;
   border-radius: 12px;
 }
+
+.taken-car {
+  border-color: #e6b880;
+  background: #fff8ee;
+}
+
+.note-count.taken-badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #b45309;
+  color: #fff;
+  font-weight: 700;
+}
