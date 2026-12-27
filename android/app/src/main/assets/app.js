@@ -16,6 +16,7 @@ const appMessage = document.querySelector("#appMessage");
 const NOTES_STORAGE_KEY = "tajMasterNotesByCarV1";
 const CRANE_NOTES_STORAGE_KEY = "tajMasterCraneNotesV1";
 const CRANE_ASSIGNMENTS_STORAGE_KEY = "tajMasterCraneAssignmentsV1";
+const DRIVER_CAR_STORAGE_KEY = "tajMasterSelectedDriverCarV1";
 const AUDIO_DATABASE_NAME = "tajMasterAudio";
 const AUDIO_STORE_NAME = "recordings";
 const MAX_RECORDING_MILLISECONDS = 300_000;
@@ -29,6 +30,7 @@ let browserAudioStream = null;
 let browserRecordingTimeout = null;
 let audioDatabasePromise = null;
 let selectedCategory = "cars";
+let selectedDriverCar = null;
 const CATEGORY_DATA = {
   cars: {
     name: "العربيات",
@@ -67,7 +69,61 @@ try {
   craneAssignments = {};
 }
 
+try {
+  const storedDriverCar = localStorage.getItem(DRIVER_CAR_STORAGE_KEY);
+  selectedDriverCar = storedDriverCar &&
+    CATEGORY_DATA.cars.numbers.includes(storedDriverCar)
+    ? storedDriverCar
+    : null;
+} catch {
+  selectedDriverCar = null;
+}
+
 let notesByCar = categoryNotes[selectedCategory];
+
+function saveSelectedDriverCar(carNumber) {
+  try {
+    localStorage.setItem(DRIVER_CAR_STORAGE_KEY, carNumber);
+    selectedDriverCar = carNumber;
+    renderDriverSelection();
+    renderCars(searchInput.value);
+    return true;
+  } catch {
+    showMessage("تعذر حفظ العربية المختارة.", true);
+    return false;
+  }
+}
+
+function renderDriverSelection() {
+  document.querySelector("#selectedDriverCar").textContent =
+    selectedDriverCar ? "العربية " + selectedDriverCar : "لم يتم الاختيار";
+  document.querySelector("#changeDriverCarButton").textContent =
+    selectedDriverCar ? "تغيير العربية" : "اختار العربية";
+}
+
+function renderDriverAssignmentSection() {
+  if (selectedCategory !== "cars" || selectedCar === null) {
+    document.querySelector("#driverAssignmentSection").hidden = true;
+    return;
+  }
+
+  const section = document.querySelector("#driverAssignmentSection");
+  const status = document.querySelector("#driverAssignmentStatus");
+  const button = document.querySelector("#selectDriverCarButton");
+  section.hidden = false;
+
+  if (selectedDriverCar === selectedCar) {
+    status.textContent = "هذه هي العربية التي تركبها حاليًا.";
+    button.textContent = "العربية المختارة";
+    button.disabled = true;
+  } else {
+    status.textContent = selectedDriverCar
+      ? "العربية المختارة حاليًا: " + selectedDriverCar
+      : "اختر العربية التي تركبها.";
+    button.textContent = "اختار العربية دي";
+    button.disabled = false;
+  }
+}
 
 function getCarNotes(carNumber) {
   return Array.isArray(notesByCar[carNumber]) ? notesByCar[carNumber] : [];
@@ -224,8 +280,11 @@ function openCar(carNumber) {
   carList.hidden = true;
   noteInput.value = "";
   document.querySelector("#assignmentSection").hidden = selectedCategory !== "cranes";
+  document.querySelector("#driverAssignmentSection").hidden = selectedCategory !== "cars";
   if (selectedCategory === "cranes") {
     renderAssignmentSection();
+  } else {
+    renderDriverAssignmentSection();
   }
   renderNotes();
   showMessage("");
@@ -473,6 +532,9 @@ function renderCars(query = "") {
     const card = document.createElement("button");
     card.className = "car-number";
     card.type = "button";
+    if (selectedCategory === "cars" && selectedDriverCar === number) {
+      card.classList.add("selected-driver-car");
+    }
     if (String(number) === exactMatch) {
       card.classList.add("highlight");
     }
@@ -506,6 +568,7 @@ searchInput.addEventListener("input", (event) => {
 clearButton.addEventListener("click", () => {
   searchInput.value = "";
   searchInput.focus();
+  renderDriverSelection();
   renderCars();
 });
 
@@ -559,6 +622,27 @@ document.querySelector("#assignNumberButton").addEventListener("click", () => {
 });
 
 document.querySelector("#backButton").addEventListener("click", closeCar);
+
+document.querySelector("#changeDriverCarButton").addEventListener("click", () => {
+  closeCar();
+  if (selectedCategory !== "cars") {
+    document.querySelector("#carsTab").click();
+  }
+  searchInput.value = "";
+  renderCars();
+  searchInput.focus();
+  showMessage("اختر العربية التي تركبها من القائمة.");
+});
+
+document.querySelector("#selectDriverCarButton").addEventListener("click", () => {
+  if (selectedCategory !== "cars" || selectedCar === null) {
+    return;
+  }
+  if (saveSelectedDriverCar(selectedCar)) {
+    renderDriverAssignmentSection();
+    showMessage("اتحفظت العربية " + selectedCar + " كعربيتك.");
+  }
+});
 
 noteForm.addEventListener("submit", (event) => {
   event.preventDefault();
@@ -626,6 +710,7 @@ window.onNativePlaybackError = (message) => {
   showMessage(message || "تعذر تشغيل التسجيل الصوتي.", true);
 };
 
+renderDriverSelection();
 renderCars();
 
 if ("serviceWorker" in navigator) {
