@@ -20,12 +20,16 @@ import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.util.Base64;
+import android.webkit.ValueCallback;
+import android.widget.Toast;
 
 import androidx.core.content.FileProvider;
 
 import org.json.JSONObject;
 
 import java.io.File;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.util.ArrayList;
 
@@ -35,6 +39,7 @@ public class MainActivity extends Activity {
     private static final String APP_ASSET_PREFIX = "file:///android_asset/";
     private static final String FILE_PROVIDER_AUTHORITY_SUFFIX = ".fileprovider";
     private static final String SHARE_CHOOSER_TITLE = "ابعت التسجيل للسائق";
+    private static final int BACKUP_FILE_CHOOSER_REQUEST = 1002;
 
     private WebView webView;
     private SpeechRecognizer speechRecognizer;
@@ -45,6 +50,7 @@ public class MainActivity extends Activity {
     private Object audioFocusRequest;
     private File currentRecording;
     private String pendingAudioAction;
+    private ValueCallback<Uri[]> backupFileCallback;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -69,7 +75,24 @@ public class MainActivity extends Activity {
                 return handleExternalUrl(url);
             }
         });
-        webView.setWebChromeClient(new WebChromeClient());
+        webView.setWebChromeClient(new WebChromeClient() {
+            // اختيار ملف النسخة الاحتياطية للاسترجاع
+            @Override
+            public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
+                if (backupFileCallback != null) {
+                    backupFileCallback.onReceiveValue(null);
+                }
+                backupFileCallback = callback;
+                Intent intent = params.createIntent();
+                try {
+                    startActivityForResult(intent, BACKUP_FILE_CHOOSER_REQUEST);
+                } catch (ActivityNotFoundException error) {
+                    backupFileCallback = null;
+                    return false;
+                }
+                return true;
+            }
+        });
         webView.addJavascriptInterface(new AndroidBridge(), "TajMasterAndroid");
         setContentView(webView);
         webView.loadUrl("file:///android_asset/index.html");
@@ -424,6 +447,45 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        if (requestCode == BACKUP_FILE_CHOOSER_REQUEST) {
+            if (backupFileCallback == null) {
+                super.onActivityResult(requestCode, resultCode, data);
+                return;
+            }
+            Uri[] results = null;
+            if (resultCode == RESULT_OK && data != null) {
+                if (data.getClipData() != null) {
+                    int count = data.getClipData().getItemCount();
+                    ArrayList<Uri> uris = new ArrayList<>();
+                    for (int i = 0; i < count; i++) {
+                        uris.add(data.getClipData().getItemAt(i).getUri());
+                    }
+                    results = uris.toArray(new Uri[0]);
+                } else if (data.getData() != null) {
+                    results = new Uri[]{data.getData()};
+                }
+            }
+            backupFileCallback.onReceiveValue(results);
+            backupFileCallback = null;
+            return;
+        }
+        super.onActivityResult(requestCode, resultCode, data);
+    }
+
+    private void showToast(final String message) {
+        runOnUiThread(() -> Toast.makeText(MainActivity.this, message, Toast.LENGTH_SHORT).show());
+    }
+
+    private String safeFileName(String filename) {
+        if (filename == null || filename.trim().isEmpty()) {
+            return "backup.json";
+        }
+        String cleaned = filename.replace("/", "-").replace("\\", "-").trim();
+        return cleaned.isEmpty() ? "backup.json" : cleaned;
+    }
+
+    @Override
     public void onBackPressed() {
         if (webView != null && webView.canGoBack()) {
             webView.goBack();
@@ -456,6 +518,46 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void shareRecording(String recordingId) {
             runOnUiThread(() -> MainActivity.this.shareRecording(recordingId));
+        }
+
+        @JavascriptInterface
+        public void saveBackup(final String filename, final String base64) {
+            if (base64 == null || base64.isEmpty()) {
+                showToast("النسخة الاحتياطية فاضية");
+                return;
+            }
+            final byte[] bytes;
+            try {
+                bytes = Base64.decode(base64, Base64.DEFAULT);
+            } catch (IllegalArgumentException error) {
+                showToast("النسخة الاحتياطية مش سليمة");
+                return;
+            }
+            runOnUiThread(() -> {
+                try {
+                    File dir = new File(getCacheDir(), "shared");
+                    if (!dir.exists() && !dir.mkdirs()) {
+                        showToast("مش عارف أجهز الملف");
+                        return;
+                    }
+                    File file = new File(dir, safeFileName(filename));
+                    FileOutputStream output = new FileOutputStream(file);
+                    output.write(bytes);
+                    output.close();
+
+                    Uri uri = FileProvider.getUriForFile(
+                            MainActivity.this,
+                            getPackageName() + FILE_PROVIDER_AUTHORITY_SUFFIX,
+                            file);
+                    Intent intent = new Intent(Intent.ACTION_SEND);
+                    intent.setType("application/json");
+                    intent.putExtra(Intent.EXTRA_STREAM, uri);
+                    intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    startActivity(Intent.createChooser(intent, "حفظ النسخة الاحتياطية"));
+                } catch (Exception error) {
+                    showToast("مش عارف أجهز الملف للمشاركة");
+                }
+            });
         }
 
         @JavascriptInterface
