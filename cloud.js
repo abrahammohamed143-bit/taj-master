@@ -8,6 +8,7 @@ import {
   getDoc,
   getDocs,
   getFirestore,
+  onSnapshot,
   runTransaction,
   serverTimestamp,
   setDoc
@@ -179,6 +180,36 @@ async function releaseCar(carNumber, phone) {
   }
 }
 
+async function managerReleaseCar(carNumber, expectedPhone) {
+  const number = String(carNumber || "").trim();
+  const phone = String(expectedPhone || "").trim();
+  if (!number || !phone) {
+    return { ok: false, error: "missing car or driver" };
+  }
+  try {
+    await ensureSignedIn();
+    const database = await getDatabase();
+    const reference = doc(database, CARS_COLLECTION, number);
+    return await runTransaction(database, async (transaction) => {
+      const snapshot = await transaction.get(reference);
+      if (!snapshot.exists()) {
+        return { ok: true, released: false };
+      }
+      const holder = snapshot.data() || {};
+      if (String(holder.phone || "").trim() !== phone) {
+        return { ok: false, changed: true };
+      }
+      transaction.delete(reference);
+      return { ok: true, released: true };
+    });
+  } catch (error) {
+    if (isAuthError(error)) {
+      return { ok: false, error: "auth" };
+    }
+    return { ok: false, error: String((error && error.message) || error) };
+  }
+}
+
 async function listCars() {
   await ensureSignedIn();
   const database = await getDatabase();
@@ -186,6 +217,31 @@ async function listCars() {
   return snapshot.docs.map((item) =>
     Object.assign({ id: item.id, car: item.id }, item.data())
   );
+}
+
+async function listenCars(onRecords, onError) {
+  try {
+    await ensureSignedIn();
+    const database = await getDatabase();
+    return onSnapshot(
+      collection(database, CARS_COLLECTION),
+      (snapshot) => {
+        onRecords(snapshot.docs.map((item) =>
+          Object.assign({ id: item.id, car: item.id }, item.data())
+        ));
+      },
+      (error) => {
+        if (typeof onError === "function") {
+          onError(error);
+        }
+      }
+    );
+  } catch (error) {
+    if (typeof onError === "function") {
+      onError(error);
+    }
+    throw error;
+  }
 }
 
 async function getCarForPhone(phone) {
@@ -246,7 +302,9 @@ async function listManagers() {
 window.TajMasterCloud = {
   claimCar,
   releaseCar,
+  managerReleaseCar,
   listCars,
+  listenCars,
   getCarForPhone,
   saveManager,
   getManager,
