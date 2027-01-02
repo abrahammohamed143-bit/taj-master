@@ -13,6 +13,7 @@ const noteInput = document.querySelector("#noteInput");
 const dictateButton = document.querySelector("#dictateButton");
 const recordButton = document.querySelector("#recordButton");
 const appMessage = document.querySelector("#appMessage");
+const refreshButton = document.querySelector("#refreshButton");
 const NOTES_STORAGE_KEY = "tajMasterNotesByCarV1";
 const CRANE_NOTES_STORAGE_KEY = "tajMasterCraneNotesV1";
 const CRANE_ASSIGNMENTS_STORAGE_KEY = "tajMasterCraneAssignmentsV1";
@@ -1017,6 +1018,44 @@ function showSessionBar(label) {
   document.querySelector("#sessionLabel").textContent = label;
 }
 
+async function refreshSessionData() {
+  if (refreshButton.disabled || (!driverProfile && !managerProfile)) {
+    return;
+  }
+
+  const managerModeAtStart = isManagerMode;
+  const scrollX = window.scrollX;
+  const scrollY = window.scrollY;
+  refreshButton.disabled = true;
+  refreshButton.setAttribute("aria-busy", "true");
+  refreshButton.textContent = "جاري التحديث...";
+  showMessage("جاري تحديث البيانات...");
+
+  let refreshed = false;
+  try {
+    if (managerModeAtStart) {
+      refreshed = await loadDriversFromCloud();
+    } else {
+      const carsRefreshed = await loadCarClaimsFromCloud();
+      const managersRefreshed = await loadManagersFromCloud();
+      refreshed = carsRefreshed && managersRefreshed;
+    }
+  } catch (error) {
+    refreshed = false;
+  } finally {
+    refreshButton.disabled = false;
+    refreshButton.removeAttribute("aria-busy");
+    refreshButton.textContent = "تحديث";
+    if (!document.querySelector("#sessionBar").hidden) {
+      showMessage(
+        refreshed ? "البيانات اتحدّثت." : "تعذر تحديث بعض البيانات. تحقق من الاتصال وحاول تاني.",
+        !refreshed
+      );
+    }
+    window.requestAnimationFrame(() => window.scrollTo(scrollX, scrollY));
+  }
+}
+
 function showRoleGate() {
   isManagerMode = false;
   driversByCar = {};
@@ -1097,18 +1136,20 @@ async function loadManagersFromCloud() {
     offline.className = "empty-state";
     offline.textContent = "مفيش اتصال بالسيرفر. جرّب تاني بعد شوية.";
     container.append(offline);
-    return;
+    return false;
   }
 
   try {
     const records = await cloud.listManagers();
     renderDriverManagers(records || []);
+    return true;
   } catch (error) {
     container.replaceChildren();
     const failed = document.createElement("p");
     failed.className = "empty-state";
     failed.textContent = "تعذر تحميل أرقام المديرين.";
     container.append(failed);
+    return false;
   }
 }
 
@@ -1340,13 +1381,14 @@ async function loadDriversFromCloud() {
     error.className = "empty-state";
     error.textContent = "مفيش اتصال بالسيرفر. جرّب تاني بعد شوية.";
     container.append(error);
-    return;
+    return false;
   }
 
   driversByCar = Object.assign({}, carClaims);
   renderManagerDrivers();
   renderCarDriverSection();
   renderCars(searchInput.value);
+  return true;
 }
 
 function buildWhatsAppLink(number) {
@@ -1464,6 +1506,7 @@ document.querySelector("#managerRoleButton").addEventListener("click", showManag
 document.querySelector("#registrationBackButton").addEventListener("click", showRoleGate);
 document.querySelector("#managerPinBackButton").addEventListener("click", showRoleGate);
 document.querySelector("#logoutButton").addEventListener("click", logout);
+refreshButton.addEventListener("click", refreshSessionData);
 
 document.querySelector("#registrationForm").addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -1560,7 +1603,7 @@ showRoleGate();
 // في نسخة الويب بيفضل زي ما هو، وعلى كده بنعرف إحنا في متصفح ولا في تطبيق أندرويد.
 const ANDROID_BUILD_NUMBER = "__ANDROID_BUILD_NUMBER__";
 // نسخة الملفات اللي شغالة دلوقتي. لازم تتغير مع CACHE_NAME في sw.js ومع ?v= في index.html.
-const APP_VERSION = "13";
+const APP_VERSION = "14";
 const UPDATE_DISMISSED_STORAGE_KEY = "tajMasterUpdateDismissedV1";
 const LATEST_RELEASE_API_URL =
   "https://api.github.com/repos/abrahammohamed143-bit/taj-master/releases/latest";
