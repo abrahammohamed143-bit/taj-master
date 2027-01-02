@@ -91,6 +91,10 @@ let managerProfile = null;
 let isManagerMode = false;
 let driversByCar = {};
 let carClaims = {};
+let stopCarClaimsSubscription = null;
+let carClaimsSubscriptionGeneration = 0;
+let releaseConfirmationResolve = null;
+let releaseConfirmationReturnFocus = null;
 let managerRegistrationReturn = "gate";
 
 try {
@@ -1057,6 +1061,7 @@ async function refreshSessionData() {
 }
 
 function showRoleGate() {
+  stopCarClaimsUpdates();
   isManagerMode = false;
   driversByCar = {};
   document.querySelector("#appContent").hidden = true;
@@ -1104,6 +1109,7 @@ function showManagerPin() {
 }
 
 async function startDriverSession() {
+  stopCarClaimsUpdates();
   hideEntryScreens();
   isManagerMode = false;
   driversByCar = {};
@@ -1118,6 +1124,7 @@ async function startDriverSession() {
   showMessage("أهلاً " + driverProfile.name + "، اختار العربية اللي بتركبها.");
   const claimsReady = await loadCarClaimsFromCloud();
   await restoreDriverCarFromCloud(claimsReady);
+  await startCarClaimsUpdates();
   await loadManagersFromCloud();
 }
 
@@ -1234,6 +1241,75 @@ async function saveManagerToCloud(previousPhone, quiet = false) {
   return false;
 }
 
+function stopCarClaimsUpdates() {
+  carClaimsSubscriptionGeneration += 1;
+  if (stopCarClaimsSubscription) {
+    stopCarClaimsSubscription();
+    stopCarClaimsSubscription = null;
+  }
+}
+
+async function startCarClaimsUpdates() {
+  stopCarClaimsUpdates();
+  const generation = carClaimsSubscriptionGeneration;
+  const cloud = await getCloud();
+  if (!cloud || typeof cloud.listenCars !== "function") {
+    return;
+  }
+  try {
+    const unsubscribe = await cloud.listenCars((records) => {
+      if (generation === carClaimsSubscriptionGeneration) {
+        applyCarClaims(records);
+      }
+    }, () => {});
+    if (generation !== carClaimsSubscriptionGeneration) {
+      unsubscribe();
+      return;
+    }
+    stopCarClaimsSubscription = unsubscribe;
+  } catch (error) {
+    // التحديث اليدوي يفضل متاح لو الاتصال المباشر مش شغال.
+  }
+}
+
+function applyCarClaims(records) {
+  const previousClaims = carClaims;
+  const updatedClaims = {};
+  records.forEach((record) => {
+    const carNumber = String(record.car || record.id || "").trim();
+    if (!carNumber) {
+      return;
+    }
+    updatedClaims[carNumber] = {
+      name: String(record.name || ""),
+      phone: String(record.phone || ""),
+      waPhone: record.waPhone || toWhatsAppNumber(record.phone)
+    };
+  });
+  carClaims = updatedClaims;
+
+  if (!isManagerMode && driverProfile && selectedDriverCar) {
+    const selectedClaim = carClaims[String(selectedDriverCar)];
+    if (!selectedClaim || String(selectedClaim.phone) !== String(driverProfile.phone)) {
+      const releasedCar = selectedDriverCar;
+      const wasMineBefore = previousClaims[String(releasedCar)] &&
+        String(previousClaims[String(releasedCar)].phone) === String(driverProfile.phone);
+      clearSelectedDriverCar();
+      if (wasMineBefore) {
+        showMessage("المدير فكّ حجز العربية " + releasedCar + ". اختار عربية جديدة.");
+      }
+    }
+  }
+
+  if (isManagerMode) {
+    driversByCar = Object.assign({}, carClaims);
+    renderManagerDrivers();
+    renderCarDriverSection();
+  }
+  renderCars(searchInput.value);
+  renderDriverAssignmentSection();
+}
+
 async function loadCarClaimsFromCloud() {
   const cloud = await getCloud();
   if (!cloud || typeof cloud.listCars !== "function") {
@@ -1241,20 +1317,7 @@ async function loadCarClaimsFromCloud() {
   }
   try {
     const records = await cloud.listCars();
-    carClaims = {};
-    records.forEach((record) => {
-      const carNumber = String(record.car || record.id || "").trim();
-      if (!carNumber) {
-        return;
-      }
-      carClaims[carNumber] = {
-        name: String(record.name || ""),
-        phone: String(record.phone || ""),
-        waPhone: record.waPhone || toWhatsAppNumber(record.phone)
-      };
-    });
-    renderCars(searchInput.value);
-    renderDriverAssignmentSection();
+    applyCarClaims(records);
     return true;
   } catch (error) {
     return false;
@@ -1351,6 +1414,7 @@ async function claimDriverCar(carNumber) {
 }
 
 async function startManagerSession() {
+  stopCarClaimsUpdates();
   hideEntryScreens();
   isManagerMode = true;
   driversByCar = {};
@@ -1363,6 +1427,7 @@ async function startManagerSession() {
   renderManagerProfile();
   renderCarDriverSection();
   await loadDriversFromCloud();
+  await startCarClaimsUpdates();
   await saveManagerToCloud(undefined, true);
 }
 
@@ -1395,6 +1460,79 @@ function buildWhatsAppLink(number) {
   return "https://wa.me/" + toWhatsAppNumber(number);
 }
 
+function closeReleaseConfirmation(confirmed) {
+  const dialog = document.querySelector("#releaseConfirmDialog");
+  dialog.hidden = true;
+  const resolve = releaseConfirmationResolve;
+  releaseConfirmationResolve = null;
+  if (resolve) {
+    resolve(confirmed);
+  }
+  if (releaseConfirmationReturnFocus && document.contains(releaseConfirmationReturnFocus)) {
+    releaseConfirmationReturnFocus.focus();
+  }
+  releaseConfirmationReturnFocus = null;
+}
+
+function confirmManagerRelease(carNumber, driver) {
+  const dialog = document.querySelector("#releaseConfirmDialog");
+  const text = document.querySelector("#releaseConfirmText");
+  const cancelButton = document.querySelector("#releaseConfirmCancel");
+  text.textContent =
+    "هل تأكدت إن " + driver.name + " خلّص ومش هيختار العربية " + carNumber + " تاني؟ " +
+    "بعد فك الحجز، أي سائق يقدر يختارها فورًا.";
+  releaseConfirmationReturnFocus = document.activeElement;
+  dialog.hidden = false;
+  cancelButton.focus();
+  return new Promise((resolve) => {
+    releaseConfirmationResolve = resolve;
+  });
+}
+
+async function releaseCarFromManager(carNumber, driver, button) {
+  if (!isManagerMode || !driver) {
+    return;
+  }
+  const confirmed = await confirmManagerRelease(carNumber, driver);
+  if (!confirmed) {
+    return;
+  }
+
+  button.disabled = true;
+  button.setAttribute("aria-busy", "true");
+  showMessage("جاري فك حجز العربية " + carNumber + "...");
+  const cloud = await getCloud();
+  if (!cloud || typeof cloud.managerReleaseCar !== "function") {
+    button.disabled = false;
+    button.removeAttribute("aria-busy");
+    showMessage("مفيش اتصال بالسيرفر دلوقتي. جرّب تاني.", true);
+    return;
+  }
+
+  const result = await cloud.managerReleaseCar(carNumber, driver.phone);
+  await loadDriversFromCloud();
+  button.disabled = false;
+  button.removeAttribute("aria-busy");
+  if (result && result.ok && result.released) {
+    showMessage("العربية " + carNumber + " بقت فاضية، والسواقين يقدروا يختاروها فورًا.");
+    return;
+  }
+  if (result && result.ok) {
+    showMessage("العربية " + carNumber + " اتفك حجزها أو اتغير السائق عليها. حدّثت القائمة.");
+    return;
+  }
+  if (result && result.changed) {
+    showMessage("السائق اتغير على العربية " + carNumber + ". حدّثت القائمة قبل أي محاولة تانية.");
+    return;
+  }
+  showMessage(
+    isCloudAuthFailure(result)
+      ? CLOUD_AUTH_FAILED_MESSAGE
+      : "تعذر فك حجز العربية. حدّث القائمة وجرّب تاني.",
+    true
+  );
+}
+
 function renderManagerDrivers() {
   const container = document.querySelector("#managerDriverList");
   container.replaceChildren();
@@ -1425,6 +1563,9 @@ function renderManagerDrivers() {
     phoneLabel.textContent = driver.phone;
     details.append(carLabel, nameLabel, phoneLabel);
 
+    const actions = document.createElement("div");
+    actions.className = "manager-driver-actions";
+
     const whatsapp = document.createElement("a");
     whatsapp.className = "primary-button whatsapp-button";
     whatsapp.href = buildWhatsAppLink(driver.phone);
@@ -1432,7 +1573,16 @@ function renderManagerDrivers() {
     whatsapp.rel = "noopener";
     whatsapp.textContent = "واتساب";
 
-    row.append(details, whatsapp);
+    const releaseButton = document.createElement("button");
+    releaseButton.className = "secondary-button manager-release-button";
+    releaseButton.type = "button";
+    releaseButton.textContent = "فك حجز العربية";
+    releaseButton.addEventListener("click", () =>
+      releaseCarFromManager(carNumber, driver, releaseButton)
+    );
+
+    actions.append(whatsapp, releaseButton);
+    row.append(details, actions);
     container.append(row);
   });
 }
@@ -1449,12 +1599,14 @@ function renderCarDriverSection() {
   const nameLabel = document.querySelector("#carDriverName");
   const phoneLabel = document.querySelector("#carDriverPhone");
   const whatsapp = document.querySelector("#carDriverWhatsApp");
+  const releaseButton = document.querySelector("#releaseSelectedCarButton");
 
   if (!driver) {
     nameLabel.textContent = "لسه محدش سجل على العربية دي.";
     phoneLabel.textContent = "";
     whatsapp.hidden = true;
     whatsapp.removeAttribute("href");
+    releaseButton.hidden = true;
     return;
   }
 
@@ -1462,6 +1614,7 @@ function renderCarDriverSection() {
   phoneLabel.textContent = driver.phone;
   whatsapp.hidden = false;
   whatsapp.href = buildWhatsAppLink(driver.phone);
+  releaseButton.hidden = false;
 }
 
 async function logout() {
@@ -1507,6 +1660,49 @@ document.querySelector("#registrationBackButton").addEventListener("click", show
 document.querySelector("#managerPinBackButton").addEventListener("click", showRoleGate);
 document.querySelector("#logoutButton").addEventListener("click", logout);
 refreshButton.addEventListener("click", refreshSessionData);
+document.querySelector("#releaseSelectedCarButton").addEventListener("click", () => {
+  const carNumber = selectedCar === null ? "" : String(selectedCar);
+  const driver = driversByCar[carNumber];
+  if (carNumber && driver) {
+    releaseCarFromManager(carNumber, driver, document.querySelector("#releaseSelectedCarButton"));
+  }
+});
+
+document.querySelector("#releaseConfirmCancel").addEventListener("click", () =>
+  closeReleaseConfirmation(false)
+);
+document.querySelector("#releaseConfirmAccept").addEventListener("click", () =>
+  closeReleaseConfirmation(true)
+);
+document.querySelector("#releaseConfirmDialog").addEventListener("click", (event) => {
+  if (event.target.id === "releaseConfirmDialog") {
+    closeReleaseConfirmation(false);
+  }
+});
+document.addEventListener("keydown", (event) => {
+  const dialog = document.querySelector("#releaseConfirmDialog");
+  if (dialog.hidden) {
+    return;
+  }
+  if (event.key === "Escape") {
+    event.preventDefault();
+    closeReleaseConfirmation(false);
+    return;
+  }
+  if (event.key === "Tab") {
+    const buttons = [
+      document.querySelector("#releaseConfirmCancel"),
+      document.querySelector("#releaseConfirmAccept")
+    ];
+    if (event.shiftKey && document.activeElement === buttons[0]) {
+      event.preventDefault();
+      buttons[1].focus();
+    } else if (!event.shiftKey && document.activeElement === buttons[1]) {
+      event.preventDefault();
+      buttons[0].focus();
+    }
+  }
+});
 
 document.querySelector("#registrationForm").addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -1603,7 +1799,7 @@ showRoleGate();
 // في نسخة الويب بيفضل زي ما هو، وعلى كده بنعرف إحنا في متصفح ولا في تطبيق أندرويد.
 const ANDROID_BUILD_NUMBER = "__ANDROID_BUILD_NUMBER__";
 // نسخة الملفات اللي شغالة دلوقتي. لازم تتغير مع CACHE_NAME في sw.js ومع ?v= في index.html.
-const APP_VERSION = "14";
+const APP_VERSION = "15";
 const UPDATE_DISMISSED_STORAGE_KEY = "tajMasterUpdateDismissedV1";
 const LATEST_RELEASE_API_URL =
   "https://api.github.com/repos/abrahammohamed143-bit/taj-master/releases/latest";
