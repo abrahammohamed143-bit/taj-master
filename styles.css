@@ -542,7 +542,70 @@ button:disabled {
   }
 }
 
-/* ===== أدوار التطبيق: سائق / مدير ===== */
+/* تأكيد فك حجز العربية: يشتغل في المتصفح وداخل تطبيق Android. */
+.release-confirm-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(10, 29, 21, 0.58);
+}
+
+#releaseConfirmDialog[hidden] {
+  display: none;
+}
+
+.release-confirm-card {
+  width: min(100%, 420px);
+  padding: 20px;
+  border-radius: 20px;
+  background: #fff;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.22);
+}
+
+.release-confirm-card h2 {
+  margin: 0 0 10px;
+  color: #12372a;
+  font-size: 1.1rem;
+}
+
+.release-confirm-card p {
+  margin: 0;
+  line-height: 1.7;
+  color: #315246;
+}
+
+.release-confirm-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 18px;
+}
+
+.release-confirm-actions button {
+  grid-column: auto;
+  min-height: 46px;
+  border-radius: 12px;
+}
+
+.manager-driver-row {
+  flex-wrap: wrap;
+}
+
+@media (max-width: 360px) {
+  .manager-driver-actions,
+  .car-driver-actions {
+    min-width: 100px;
+  }
+
+  .manager-release-button {
+    white-space: normal;
+    line-height: 1.25;
+  }
+}
+
 
 .role-gate,
 .registration,
@@ -682,6 +745,24 @@ button:disabled {
   background: #f4f8f5;
 }
 
+.manager-driver-actions,
+.car-driver-actions {
+  display: grid;
+  gap: 6px;
+  min-width: 112px;
+}
+
+.manager-release-button {
+  min-height: 42px;
+  padding: 4px 10px;
+  white-space: nowrap;
+}
+
+.manager-release-button:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+
 .manager-driver-details {
   display: grid;
   gap: 2px;
@@ -719,8 +800,8 @@ button:disabled {
   color: #fff;
 }
 
-.car-driver-section {
-  align-items: center;
+  .car-driver-section {
+  align-items: start;
 }
 
 .car-driver-section .assignment-status {
